@@ -1,0 +1,9 @@
+# Dependências e caches
+node_modules/
+.npm-cache/
+
+# Artefatos locais
+screenshots/
+
+# macOS
+.DS_Store
