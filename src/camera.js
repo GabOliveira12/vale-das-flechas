@@ -1,6 +1,6 @@
 // Câmera em terceira pessoa, replay da killcam, tremor e luz do sol.
 import * as THREE from 'three';
-import { PLAY_RADIUS, SUN_DIR, clamp, lerp, damp, BASE_FOV, MAX_ZOOM, CAM_SHOULDER, MAX_CHARGE, FORWARD, surfaceHeight } from './config.js';
+import { SUN_DIR, clamp, lerp, damp, BASE_FOV, MAX_ZOOM, CAM_SHOULDER, MAX_CHARGE, FORWARD } from './config.js';
 import { state, enemies, shared, cameraState, hooks } from './state.js';
 import { spawnBurst } from './particles.js';
 import { updateTrail, removeArrow } from './arrows.js';
@@ -23,11 +23,7 @@ export function updateCamera(dt, realDt) {
 
   const ground = hooks.supportHeightAt(desired.x, desired.z, desired.y + 3.0) + 0.45;
   if (desired.y < ground) desired.y = ground;
-  const cr = Math.hypot(desired.x, desired.z);
-  if (cr > PLAY_RADIUS + 8) {
-    desired.x *= (PLAY_RADIUS + 8) / cr;
-    desired.z *= (PLAY_RADIUS + 8) / cr;
-  }
+  shared.level.bounds.clampXZ(desired, 8);
 
   if (cameraState.camShake > 0) {
     cameraState.camShake = Math.max(0, cameraState.camShake - dt * 2.4);
@@ -58,7 +54,7 @@ export function updateKillCamCamera(realDt, snap = false) {
     p.y + 0.85,
     p.z - v.z * 2.8 + side.z * 1.35,
   );
-  const ground = surfaceHeight(desired.x, desired.z) + 0.3;
+  const ground = shared.level.surfaceAt(desired.x, desired.z) + 0.3;
   if (desired.y < ground) desired.y = ground;
   if (snap) shared.camera.position.copy(desired);
   else shared.camera.position.lerp(desired, 1 - Math.exp(-8 * realDt));

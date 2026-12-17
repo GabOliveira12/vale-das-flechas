@@ -1,7 +1,7 @@
 // Flechas voando, trail, coleta de flechas e o disparo do jogador.
 import * as THREE from 'three';
 import {
-  PLAY_RADIUS, surfaceHeight, waterDepth, clamp, lerp,
+  clamp, lerp,
   FORWARD, MAX_CHARGE, CHARGE_MIN_SPEED, CHARGE_MAX_SPEED, ARROW_GRAVITY,
 } from './config.js';
 import { state, enemies, arrows, arrowPickups, shared, hooks } from './state.js';
@@ -216,7 +216,7 @@ export function computeAimDistance(origin, dir) {
   let best = 70;
   for (let t = 2; t <= 70; t += 0.5) {
     const p = new THREE.Vector3().copy(origin).addScaledVector(dir, t);
-    if (p.y <= surfaceHeight(p.x, p.z) + 0.05) {
+    if (p.y <= shared.level.surfaceAt(p.x, p.z) + 0.05) {
       best = t;
       break;
     }
@@ -327,9 +327,9 @@ export function updateArrows(dt) {
       continue;
     }
 
-    const sy = surfaceHeight(next.x, next.z);
+    const sy = shared.level.surfaceAt(next.x, next.z);
     if (next.y <= sy + 0.05) {
-      if (waterDepth(next.x, next.z) > 0.1) {
+      if (shared.level.waterAt(next.x, next.z) > 0.1) {
         spawnBurst(new THREE.Vector3(next.x, sy + 0.1, next.z), [0x9ad8d0, 0xd8f0ee], 5, { gravity: -6, speed: 2.4 });
       } else {
         spawnBurst(new THREE.Vector3(next.x, sy + 0.05, next.z), [0xa89a72, 0x7b7462], 4, { gravity: -6, speed: 1.8 });
@@ -343,7 +343,7 @@ export function updateArrows(dt) {
       continue;
     }
 
-    if (Math.hypot(next.x, next.z) > PLAY_RADIUS + 4) {
+    if (shared.level.bounds.isOutside(next.x, next.z, 4)) {
       removeArrow(a);
       arrows.splice(i, 1);
       continue;

@@ -48,6 +48,7 @@ export const shared = {
   renderer: null,
   world: null,
   verticalWorld: null,
+  level: null,
   audio: null,
   player: null,
 };

@@ -1,16 +1,17 @@
 // Jogador: movimento, arco, dash, desmaio, posto de tiro, planador e dano.
 import * as THREE from 'three';
 import {
-  PLAYER_START, MAX_HEALTH, PLAY_RADIUS, MAX_CHARGE, FAINT_TIME, FAINT_DOWN_TIME,
+  PLAYER_START, MAX_HEALTH, MAX_CHARGE, FAINT_TIME, FAINT_DOWN_TIME,
   CROUCH_SPEED_FACTOR, PLAYER_RADIUS, DASH_SPEED, DASH_DURATION, DASH_COOLDOWN,
   STEP_UP_HEIGHT, STEP_DOWN_HEIGHT, clamp, damp, dampAngle, angleDelta,
-  playerGroundHeight, waterDepth, SHOVE_RANGE, SHOVE_COOLDOWN, SHOVE_STRENGTH,
+  SHOVE_RANGE, SHOVE_COOLDOWN, SHOVE_STRENGTH,
 } from './config.js';
 import { state, enemies, keys, gamepad, shared, cameraState, hooks, inputState } from './state.js';
 import { createArcher, animateArcher, setNockedVisible, flashCharacter } from './character.js';
 import { spawnBurst } from './particles.js';
 import { addShake } from './camera.js';
 import { updateHearts, flashPortrait, vignetteFlash } from './hud.js';
+import { pushOutOfSolids } from './collision.js';
 
 // Halo quente que acompanha o jogador, no espírito de uma luz de Dark Souls.
 function makePlayerGlowTexture() {
@@ -94,10 +95,11 @@ export class Player {
   }
 
   reset() {
-    this.pos.set(PLAYER_START.x, playerGroundHeight(PLAYER_START.x, PLAYER_START.z), PLAYER_START.z);
+    const spawn = shared.level.spawn || PLAYER_START;
+    this.pos.set(spawn.x, spawn.y !== undefined ? spawn.y : shared.level.groundAt(spawn.x, spawn.z), spawn.z);
     this.vel.set(0, 0, 0);
     this.velY = 0;
-    this.yaw = PLAYER_START.yaw;
+    this.yaw = spawn.yaw !== undefined ? spawn.yaw : PLAYER_START.yaw;
     this.grounded = true;
     this.crouching = false;
     this.speed = 0;
@@ -217,7 +219,7 @@ export class Player {
       const len = move.length();
       if (len > 1) move.divideScalar(len);
 
-      const inWater = waterDepth(this.pos.x, this.pos.z) > 0.08;
+      const inWater = shared.level.waterAt(this.pos.x, this.pos.z) > 0.08;
       this.moveDir.set(move.x, move.z);
       if (this.dashTimer > 0) {
         this.dashTimer -= dt;
@@ -237,7 +239,7 @@ export class Player {
       resolvePlayer(this.pos);
 
       const wasWater = inWater;
-      const nowWater = waterDepth(this.pos.x, this.pos.z) > 0.08;
+      const nowWater = shared.level.waterAt(this.pos.x, this.pos.z) > 0.08;
       if (nowWater && !wasWater) shared.audio.splash();
 
       if ((keys.has('Space') || gamepad.jumpHeld) && this.grounded) {
@@ -433,12 +435,9 @@ export class Player {
     const step = this.glideSpeed * dt;
     this.pos.x += Math.sin(this.yaw) * step;
     this.pos.z += Math.cos(this.yaw) * step;
-    const rr = Math.hypot(this.pos.x, this.pos.z);
-    if (rr > PLAY_RADIUS - 1.6) {
-      this.pos.x *= (PLAY_RADIUS - 1.6) / rr;
-      this.pos.z *= (PLAY_RADIUS - 1.6) / rr;
-      this.glideSpeed *= 0.9;
-    }
+    const gr = Math.hypot(this.pos.x, this.pos.z);
+    shared.level.bounds.clampXZ(this.pos, -1.6);
+    if (Math.hypot(this.pos.x, this.pos.z) < gr) this.glideSpeed *= 0.9;
     resolvePlayer(this.pos);
 
     this.velY = damp(this.velY, -0.92, 1.4, dt);
@@ -544,19 +543,7 @@ export class Player {
 }
 
 export function resolvePlayer(pos) {
-  for (const c of shared.world.colliders) {
-    if (!hooks.colliderActiveAtY(c, pos.y)) continue;
-    const dx = pos.x - c.x;
-    const dz = pos.z - c.z;
-    const min = PLAYER_RADIUS + c.r;
-    const d2 = dx * dx + dz * dz;
-    if (d2 < min * min) {
-      const d = Math.sqrt(d2) || 0.001;
-      const push = (min - d) / d;
-      pos.x += dx * push;
-      pos.z += dz * push;
-    }
-  }
+  pushOutOfSolids(pos, PLAYER_RADIUS, pos.y);
   for (const e of enemies) {
     if (!e.alive) continue;
     if (Math.abs(e.pos.y - pos.y) > 1.9) continue;
@@ -571,11 +558,7 @@ export function resolvePlayer(pos) {
       pos.z += dz * push;
     }
   }
-  const r = Math.hypot(pos.x, pos.z);
-  if (r > PLAY_RADIUS) {
-    pos.x *= PLAY_RADIUS / r;
-    pos.z *= PLAY_RADIUS / r;
-  }
+  shared.level.bounds.clampXZ(pos);
 }
 
 export function tryShove() {

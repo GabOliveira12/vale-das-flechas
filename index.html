@@ -40694,6 +40694,7 @@ void main() {
     renderer: null,
     world: null,
     verticalWorld: null,
+    level: null,
     audio: null,
     player: null
   };
@@ -40782,13 +40783,13 @@ void main() {
 
   // src/collision.js
   function supportHeightAt(x, z, maxY) {
-    let best = playerGroundHeight(x, z);
-    const sy = highestSurfaceAt(shared.verticalWorld.surfaces, x, z, maxY);
+    let best = shared.level.groundAt(x, z);
+    const sy = highestSurfaceAt(shared.level.surfaces, x, z, maxY);
     if (sy > best) best = sy;
     return best;
   }
   function deckRimAt(x, z, ground) {
-    for (const s of shared.verticalWorld.surfaces) {
+    for (const s of shared.level.surfaces) {
       if (s.kind !== "circle" || !s.rimGaps) continue;
       if (Math.abs(s.y - ground) > 0.02) continue;
       const dx = x - s.x, dz = z - s.z;
@@ -40804,13 +40805,13 @@ void main() {
     return null;
   }
   function activeHelixAt(x, z, maxY, ground) {
-    for (const s of shared.verticalWorld.surfaces) {
+    for (const s of shared.level.surfaces) {
       if (s.kind === "helix") continue;
       const y = surfaceYAt(s, x, z, maxY);
       if (y !== null && Math.abs(y - ground) < 0.02) return null;
     }
     let best = -Infinity, bs = null;
-    for (const s of shared.verticalWorld.surfaces) {
+    for (const s of shared.level.surfaces) {
       if (s.kind !== "helix") continue;
       const y = surfaceYAt(s, x, z, maxY);
       if (y !== null && y > best) {
@@ -40822,15 +40823,57 @@ void main() {
   }
   function colliderYRange(c) {
     if (c.y0 !== void 0 && c.y1 !== void 0) return { y0: c.y0, y1: c.y1 };
-    const g = terrainHeight(c.x, c.z);
+    const bx = c.x !== void 0 ? c.x : (c.minX + c.maxX) / 2;
+    const bz = c.z !== void 0 ? c.z : (c.minZ + c.maxZ) / 2;
+    const g = shared.level.terrainAt(bx, bz);
+    const br = c.r !== void 0 ? c.r : Math.max((c.maxX - c.minX) / 2, (c.maxZ - c.minZ) / 2);
     return {
       y0: c.y0 === void 0 ? g - 3 : c.y0,
-      y1: c.y1 === void 0 ? g + (c.r > 1.2 ? 18 : 4.8) : c.y1
+      y1: c.y1 === void 0 ? g + (br > 1.2 ? 18 : 4.8) : c.y1
     };
   }
   function colliderActiveAtY(c, y) {
     const r = colliderYRange(c);
     return y >= r.y0 && y <= r.y1;
+  }
+  function isBoxCollider(c) {
+    return c.kind === "box" || c.maxX !== void 0;
+  }
+  function pushOutOfSolids(pos, radius, y) {
+    for (const c of shared.level.colliders) {
+      if (!colliderActiveAtY(c, y)) continue;
+      if (isBoxCollider(c)) {
+        const nx = Math.max(c.minX, Math.min(c.maxX, pos.x));
+        const nz = Math.max(c.minZ, Math.min(c.maxZ, pos.z));
+        const dx = pos.x - nx, dz = pos.z - nz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= radius * radius) continue;
+        if (d2 > 1e-8) {
+          const d = Math.sqrt(d2);
+          const push = (radius - d) / d;
+          pos.x += dx * push;
+          pos.z += dz * push;
+        } else {
+          const dl = pos.x - c.minX, dr = c.maxX - pos.x;
+          const dn = pos.z - c.minZ, df = c.maxZ - pos.z;
+          const side = Math.min(dl, dr, dn, df);
+          if (side === dl) pos.x = c.minX - radius;
+          else if (side === dr) pos.x = c.maxX + radius;
+          else if (side === dn) pos.z = c.minZ - radius;
+          else pos.z = c.maxZ + radius;
+        }
+      } else {
+        const dx = pos.x - c.x, dz = pos.z - c.z;
+        const min = radius + c.r;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < min * min) {
+          const d = Math.sqrt(d2) || 1e-3;
+          const push = (min - d) / d;
+          pos.x += dx * push;
+          pos.z += dz * push;
+        }
+      }
+    }
   }
   function closestPointParam(ax, az, bx, bz, cx, cz) {
     const dx = bx - ax, dz = bz - az;
@@ -40842,9 +40885,55 @@ void main() {
     let blocker = null;
     const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
     const l2 = dx * dx + dz * dz;
-    const colliders = shared.world.colliders;
+    const colliders = shared.level.colliders;
     for (let i = 0; i < colliders.length; i++) {
       const c = colliders[i];
+      if (isBoxCollider(c)) {
+        const ys = colliderYRange(c);
+        let tmin = 0, tmax = 1;
+        let miss = false;
+        const lo = [c.minX, ys.y0, c.minZ];
+        const hi = [c.maxX, ys.y1, c.maxZ];
+        const orig = [a.x, a.y, a.z];
+        const delta = [dx, dy, dz];
+        for (let axis = 0; axis < 3; axis++) {
+          if (Math.abs(delta[axis]) < 1e-9) {
+            if (orig[axis] < lo[axis] || orig[axis] > hi[axis]) {
+              miss = true;
+              break;
+            }
+            continue;
+          }
+          let t12 = (lo[axis] - orig[axis]) / delta[axis];
+          let t22 = (hi[axis] - orig[axis]) / delta[axis];
+          if (t12 > t22) {
+            const tt = t12;
+            t12 = t22;
+            t22 = tt;
+          }
+          tmin = Math.max(tmin, t12);
+          tmax = Math.min(tmax, t22);
+          if (tmin > tmax) {
+            miss = true;
+            break;
+          }
+        }
+        if (!miss && tmin >= 0 && tmin <= 1 && tmin < bestT) {
+          bestT = tmin;
+          blocker = {
+            kind: "collider",
+            shape: "box",
+            index: i,
+            minX: c.minX,
+            maxX: c.maxX,
+            minZ: c.minZ,
+            maxZ: c.maxZ,
+            y0: ys.y0,
+            y1: ys.y1
+          };
+        }
+        continue;
+      }
       if (l2 < 1e-9) continue;
       const t = closestPointParam(a.x, a.z, b.x, b.z, c.x, c.z);
       const px2 = a.x + dx * t, pz2 = a.z + dz * t;
@@ -40862,10 +40951,10 @@ void main() {
       if (tc < bestT) {
         bestT = tc;
         const ys = colliderYRange(c);
-        blocker = { kind: "collider", index: i, x: c.x, z: c.z, r: c.r, y0: ys.y0, y1: ys.y1 };
+        blocker = { kind: "collider", shape: "circle", index: i, x: c.x, z: c.z, r: c.r, y0: ys.y0, y1: ys.y1 };
       }
     }
-    const surfaces = shared.verticalWorld.surfaces;
+    const surfaces = shared.level.surfaces;
     const len = Math.hypot(dx, dy, dz);
     const steps = Math.max(2, Math.ceil(len / 0.18));
     for (let i = 1; includeSurfaces && i < steps; i++) {
@@ -42149,7 +42238,7 @@ void main() {
     let best = 70;
     for (let t = 2; t <= 70; t += 0.5) {
       const p = new Vector3().copy(origin).addScaledVector(dir, t);
-      if (p.y <= surfaceHeight(p.x, p.z) + 0.05) {
+      if (p.y <= shared.level.surfaceAt(p.x, p.z) + 0.05) {
         best = t;
         break;
       }
@@ -42252,9 +42341,9 @@ void main() {
         a.trail.line.visible = false;
         continue;
       }
-      const sy = surfaceHeight(next.x, next.z);
+      const sy = shared.level.surfaceAt(next.x, next.z);
       if (next.y <= sy + 0.05) {
-        if (waterDepth(next.x, next.z) > 0.1) {
+        if (shared.level.waterAt(next.x, next.z) > 0.1) {
           spawnBurst(new Vector3(next.x, sy + 0.1, next.z), [10148048, 14217454], 5, { gravity: -6, speed: 2.4 });
         } else {
           spawnBurst(new Vector3(next.x, sy + 0.05, next.z), [11049586, 8090722], 4, { gravity: -6, speed: 1.8 });
@@ -42267,7 +42356,7 @@ void main() {
         a.trail.line.visible = false;
         continue;
       }
-      if (Math.hypot(next.x, next.z) > PLAY_RADIUS + 4) {
+      if (shared.level.bounds.isOutside(next.x, next.z, 4)) {
         removeArrow(a);
         arrows.splice(i, 1);
         continue;
@@ -42330,11 +42419,7 @@ void main() {
     const desired = target.clone().sub(dir.clone().multiplyScalar(gl ? 6.8 : cameraState.camDist));
     const ground = hooks.supportHeightAt(desired.x, desired.z, desired.y + 3) + 0.45;
     if (desired.y < ground) desired.y = ground;
-    const cr = Math.hypot(desired.x, desired.z);
-    if (cr > PLAY_RADIUS + 8) {
-      desired.x *= (PLAY_RADIUS + 8) / cr;
-      desired.z *= (PLAY_RADIUS + 8) / cr;
-    }
+    shared.level.bounds.clampXZ(desired, 8);
     if (cameraState.camShake > 0) {
       cameraState.camShake = Math.max(0, cameraState.camShake - dt * 2.4);
       desired.x += (Math.random() - 0.5) * cameraState.camShake * 0.5;
@@ -42361,7 +42446,7 @@ void main() {
       p.y + 0.85,
       p.z - v.z * 2.8 + side.z * 1.35
     );
-    const ground = surfaceHeight(desired.x, desired.z) + 0.3;
+    const ground = shared.level.surfaceAt(desired.x, desired.z) + 0.3;
     if (desired.y < ground) desired.y = ground;
     if (snap) shared.camera.position.copy(desired);
     else shared.camera.position.lerp(desired, 1 - Math.exp(-8 * realDt));
@@ -42545,7 +42630,7 @@ void main() {
     if (hit) return { ok: false, reason: "solid", dist, range, blocker: hit.blocker, hitPoint: hit.point, t: hit.t };
     for (let t = 0.12; t < 0.95; t += 0.1) {
       const tx = e.pos.x + dx * t, tz = e.pos.z + dz * t;
-      const th = terrainHeight(tx, tz);
+      const th = shared.level.terrainAt(tx, tz);
       if (th + 0.18 > eyeY + (targetY - eyeY) * t) {
         return { ok: false, reason: "terrain", dist, range, t, x: tx, z: tz, terrainY: th };
       }
@@ -42597,7 +42682,9 @@ void main() {
       if (st.reason === "terrain") line += ` relevo t=${debugNum(st.t)} x=${debugNum(st.x)} z=${debugNum(st.z)} h=${debugNum(st.terrainY)}`;
       if (st.reason === "solid") {
         const b = st.blocker;
-        if (b.kind === "collider") {
+        if (b.kind === "collider" && b.shape === "box") {
+          line += ` colisor#${b.index} caixa x=[${debugNum(b.minX)},${debugNum(b.maxX)}] z=[${debugNum(b.minZ)},${debugNum(b.maxZ)}] y0=${debugNum(b.y0)} y1=${debugNum(b.y1)}`;
+        } else if (b.kind === "collider") {
           line += ` colisor#${b.index} x=${debugNum(b.x)} z=${debugNum(b.z)} r=${debugNum(b.r)} y0=${debugNum(b.y0)} y1=${debugNum(b.y1)}`;
         } else {
           line += ` superf\xEDcie#${b.index}(${b.surfaceKind}) x=${debugNum(b.x)} z=${debugNum(b.z)} y=${debugNum(b.y)}`;
@@ -42625,7 +42712,7 @@ void main() {
       const pz2 = e.pos.z + Math.cos(a) * range;
       const j = (i + 1) * 3;
       arr[j] = px2;
-      arr[j + 1] = e.anchored ? e.pos.y + 0.18 : terrainHeight(px2, pz2) + 0.18;
+      arr[j + 1] = e.anchored ? e.pos.y + 0.18 : shared.level.terrainAt(px2, pz2) + 0.18;
       arr[j + 2] = pz2;
     }
     e.visionCone.geometry.attributes.position.needsUpdate = true;
@@ -42648,7 +42735,7 @@ void main() {
   var Archer = class {
     constructor(spawn, index) {
       this.index = index;
-      const homeY = spawn.y !== void 0 ? spawn.y : terrainHeight(spawn.x, spawn.z);
+      const homeY = spawn.y !== void 0 ? spawn.y : shared.level.terrainAt(spawn.x, spawn.z);
       this.home = new Vector3(spawn.x, homeY, spawn.z);
       this.anchored = !!spawn.anchored;
       this.level = spawn.level || 0;
@@ -42908,12 +42995,8 @@ void main() {
           this.pos.z += moveZ * speed * dt;
         }
         resolveEnemy(this, prevX, prevZ);
-        const r = Math.hypot(this.pos.x, this.pos.z);
-        if (r > PLAY_RADIUS) {
-          this.pos.x *= PLAY_RADIUS / r;
-          this.pos.z *= PLAY_RADIUS / r;
-        }
-        this.pos.y = terrainHeight(this.pos.x, this.pos.z);
+        shared.level.bounds.clampXZ(this.pos);
+        this.pos.y = shared.level.terrainAt(this.pos.x, this.pos.z);
       }
       this.speed = speed;
       this.moveAmount = clamp2(speed / 3, 0, 1);
@@ -42993,23 +43076,11 @@ void main() {
     }
   };
   function resolveEnemy(e, prevX, prevZ) {
-    if (waterDepth(e.pos.x, e.pos.z) > 0.1) {
+    if (shared.level.waterAt(e.pos.x, e.pos.z) > 0.1) {
       e.pos.x = prevX;
       e.pos.z = prevZ;
     }
-    for (const c of shared.world.colliders) {
-      if (!hooks.colliderActiveAtY(c, e.pos.y)) continue;
-      const dx = e.pos.x - c.x;
-      const dz = e.pos.z - c.z;
-      const min = 0.45 + c.r;
-      const d2 = dx * dx + dz * dz;
-      if (d2 < min * min) {
-        const d = Math.sqrt(d2) || 1e-3;
-        const push = (min - d) / d;
-        e.pos.x += dx * push;
-        e.pos.z += dz * push;
-      }
-    }
+    pushOutOfSolids(e.pos, 0.45, e.pos.y);
     for (const other of enemies) {
       if (other === e || !other.alive) continue;
       if (Math.abs(e.pos.y - other.pos.y) > 1.9) continue;
@@ -43388,10 +43459,11 @@ void main() {
       this.reset();
     }
     reset() {
-      this.pos.set(PLAYER_START.x, playerGroundHeight(PLAYER_START.x, PLAYER_START.z), PLAYER_START.z);
+      const spawn = shared.level.spawn || PLAYER_START;
+      this.pos.set(spawn.x, spawn.y !== void 0 ? spawn.y : shared.level.groundAt(spawn.x, spawn.z), spawn.z);
       this.vel.set(0, 0, 0);
       this.velY = 0;
-      this.yaw = PLAYER_START.yaw;
+      this.yaw = spawn.yaw !== void 0 ? spawn.yaw : PLAYER_START.yaw;
       this.grounded = true;
       this.crouching = false;
       this.speed = 0;
@@ -43505,7 +43577,7 @@ void main() {
         const move = new Vector3(cf.x * iz + cr.x * ix, 0, cf.z * iz + cr.z * ix);
         const len = move.length();
         if (len > 1) move.divideScalar(len);
-        const inWater = waterDepth(this.pos.x, this.pos.z) > 0.08;
+        const inWater = shared.level.waterAt(this.pos.x, this.pos.z) > 0.08;
         this.moveDir.set(move.x, move.z);
         if (this.dashTimer > 0) {
           this.dashTimer -= dt;
@@ -43523,7 +43595,7 @@ void main() {
         this.pos.z += this.vel.z * dt;
         resolvePlayer(this.pos);
         const wasWater = inWater;
-        const nowWater = waterDepth(this.pos.x, this.pos.z) > 0.08;
+        const nowWater = shared.level.waterAt(this.pos.x, this.pos.z) > 0.08;
         if (nowWater && !wasWater) shared.audio.splash();
         if ((keys.has("Space") || gamepad.jumpHeld) && this.grounded) {
           this.velY = 7.5;
@@ -43694,12 +43766,9 @@ void main() {
       const step = this.glideSpeed * dt;
       this.pos.x += Math.sin(this.yaw) * step;
       this.pos.z += Math.cos(this.yaw) * step;
-      const rr = Math.hypot(this.pos.x, this.pos.z);
-      if (rr > PLAY_RADIUS - 1.6) {
-        this.pos.x *= (PLAY_RADIUS - 1.6) / rr;
-        this.pos.z *= (PLAY_RADIUS - 1.6) / rr;
-        this.glideSpeed *= 0.9;
-      }
+      const gr = Math.hypot(this.pos.x, this.pos.z);
+      shared.level.bounds.clampXZ(this.pos, -1.6);
+      if (Math.hypot(this.pos.x, this.pos.z) < gr) this.glideSpeed *= 0.9;
       resolvePlayer(this.pos);
       this.velY = damp2(this.velY, -0.92, 1.4, dt);
       this.pos.y += this.velY * dt;
@@ -43792,19 +43861,7 @@ void main() {
     }
   };
   function resolvePlayer(pos) {
-    for (const c of shared.world.colliders) {
-      if (!hooks.colliderActiveAtY(c, pos.y)) continue;
-      const dx = pos.x - c.x;
-      const dz = pos.z - c.z;
-      const min = PLAYER_RADIUS + c.r;
-      const d2 = dx * dx + dz * dz;
-      if (d2 < min * min) {
-        const d = Math.sqrt(d2) || 1e-3;
-        const push = (min - d) / d;
-        pos.x += dx * push;
-        pos.z += dz * push;
-      }
-    }
+    pushOutOfSolids(pos, PLAYER_RADIUS, pos.y);
     for (const e of enemies) {
       if (!e.alive) continue;
       if (Math.abs(e.pos.y - pos.y) > 1.9) continue;
@@ -43819,11 +43876,7 @@ void main() {
         pos.z += dz * push;
       }
     }
-    const r = Math.hypot(pos.x, pos.z);
-    if (r > PLAY_RADIUS) {
-      pos.x *= PLAY_RADIUS / r;
-      pos.z *= PLAY_RADIUS / r;
-    }
+    shared.level.bounds.clampXZ(pos);
   }
   function tryShove() {
     if (state.mode !== "playing" || shared.player.dead || shared.player.fainted || shared.player.gliding || state.endTimer > 0) return;
@@ -44011,6 +44064,89 @@ void main() {
     ps1FxEl.style.setProperty("--ps1-grain-dy", `${-53 * scale * 15}px`);
   }
 
+  // src/levels/level-runtime.js
+  function makeCircularBounds(radius) {
+    return {
+      contains(x, z, margin = 0) {
+        return Math.hypot(x, z) <= radius + margin;
+      },
+      clampXZ(pos, margin = 0) {
+        const limit = Math.max(1e-3, radius + margin);
+        const r = Math.hypot(pos.x, pos.z);
+        if (r > limit) {
+          pos.x *= limit / r;
+          pos.z *= limit / r;
+        }
+        return pos;
+      },
+      isOutside(x, z, margin = 0) {
+        return Math.hypot(x, z) > radius + margin;
+      }
+    };
+  }
+  function createLevelRuntime(spec) {
+    return {
+      id: "level",
+      index: 0,
+      name: "N\xEDvel",
+      floorY: 0,
+      ceilingY: Infinity,
+      spawn: null,
+      exit: null,
+      root: null,
+      atmosphere: null,
+      colliders: [],
+      surfaces: [],
+      targets: [],
+      groundAt: () => 0,
+      surfaceAt: () => 0,
+      terrainAt: () => 0,
+      waterAt: () => 0,
+      bounds: makeCircularBounds(PLAY_RADIUS),
+      onArrowHit: null,
+      interact: null,
+      update() {
+      },
+      reset() {
+      },
+      dispose() {
+      },
+      ...spec
+    };
+  }
+  function createValeLevelRuntime() {
+    const world2 = shared.world;
+    const verticalWorld2 = shared.verticalWorld;
+    if (!world2 || !verticalWorld2) throw new Error("Vale precisa de world/verticalWorld antes do level runtime");
+    return createLevelRuntime({
+      id: "vale",
+      index: 0,
+      name: "Vale das Flechas",
+      floorY: 0,
+      ceilingY: Infinity,
+      spawn: {
+        x: PLAYER_START.x,
+        y: playerGroundHeight(PLAYER_START.x, PLAYER_START.z),
+        z: PLAYER_START.z,
+        yaw: PLAYER_START.yaw
+      },
+      colliders: world2.colliders,
+      surfaces: verticalWorld2.surfaces,
+      groundAt: playerGroundHeight,
+      surfaceAt: surfaceHeight,
+      terrainAt: terrainHeight,
+      waterAt: waterDepth,
+      bounds: makeCircularBounds(PLAY_RADIUS)
+    });
+  }
+  function setActiveLevel(level) {
+    shared.level = level;
+    return level;
+  }
+  function getActiveLevel() {
+    return shared.level;
+  }
+
   // src/game.js
   hooks.hitmarker = hitmarker;
   hooks.startHeadshotReplay = startHeadshotReplay;
@@ -44044,6 +44180,7 @@ void main() {
   shared.world = world;
   shared.verticalWorld = verticalWorld;
   shared.audio = audio;
+  shared.level = createValeLevelRuntime();
   var menuAngle = 0;
   var killCam = null;
   Object.defineProperty(shared, "killCam", { get: () => killCam, set: (v) => {
@@ -44500,7 +44637,7 @@ void main() {
         gliderAvailable: !!verticalWorld.glider.available
       }),
       teleport: (x, z) => {
-        player.pos.set(x, playerGroundHeight(x, z), z);
+        player.pos.set(x, shared.level.groundAt(x, z), z);
       },
       hudDraw: { canvas: hudCanvas, texture: hudTexture, state: hudState },
       debug: {
@@ -44510,6 +44647,9 @@ void main() {
         clearCam: () => {
           cameraState.debugCam = null;
         },
+        getLevel: () => getActiveLevel(),
+        setLevel: (level) => setActiveLevel(level),
+        visionStatus: (index) => enemyVisionStatus(enemies[index]),
         arrowStates: () => arrows.map((a) => ({ owner: a.owner, x: +a.mesh.position.x.toFixed(2), y: +a.mesh.position.y.toFixed(2), z: +a.mesh.position.z.toFixed(2), vx: +a.vel.x.toFixed(1), vy: +a.vel.y.toFixed(1), vz: +a.vel.z.toFixed(1), stuck: a.stuck })),
         aimAtPoint: (x, y, z) => {
           const target = new Vector3();

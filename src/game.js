@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import {
-  PLAY_RADIUS,
   MAX_HEALTH,
   PLAYER_START,
   SUN_DIR,
@@ -9,10 +8,6 @@ import {
   WATER,
   PATHS,
   LOGO,
-  terrainHeight,
-  surfaceHeight,
-  playerGroundHeight,
-  waterDepth,
   clamp,
   lerp,
   damp,
@@ -49,10 +44,11 @@ import { hudCanvas, hudCtx, hudTexture, hudState, updateHearts, flashPortrait, s
 import { toggleMap } from './map.js';
 import { initInput, pollGamepad, requestLock, canGrabGlider, ladderAction } from './input.js';
 import { Player, tryShove } from './player.js';
-import { Archer, enemyVisionRange, updateVisionDebug } from './enemy.js';
+import { Archer, enemyVisionRange, enemyVisionStatus, updateVisionDebug } from './enemy.js';
 import { renderer, scene, camera, psTarget, postMaterial, renderPS1 } from './render-ps1.js';
 import { supportHeightAt, deckRimAt, activeHelixAt, colliderActiveAtY } from './collision.js';
 import { initPs1Fx, setPs1FxScale } from './ps1-fx.js';
+import { createValeLevelRuntime, getActiveLevel, setActiveLevel } from './levels/level-runtime.js';
 
 // Ligações usadas por arrows.js sem criar import circular.
 hooks.hitmarker = hitmarker;
@@ -90,6 +86,7 @@ const audio = new AudioEngine();
 shared.world = world;
 shared.verticalWorld = verticalWorld;
 shared.audio = audio;
+shared.level = createValeLevelRuntime();
 
 // ---- Estado (definido em state.js) ----------------------------------------
 
@@ -598,7 +595,7 @@ function startGameApp() {
     gliderAvailable: !!verticalWorld.glider.available,
   }),
   teleport: (x, z) => {
-    player.pos.set(x, playerGroundHeight(x, z), z);
+    player.pos.set(x, shared.level.groundAt(x, z), z);
   },
   hudDraw: { canvas: hudCanvas, texture: hudTexture, state: hudState },
   debug: {
@@ -608,6 +605,9 @@ function startGameApp() {
     clearCam: () => {
       cameraState.debugCam = null;
     },
+    getLevel: () => getActiveLevel(),
+    setLevel: (level) => setActiveLevel(level),
+    visionStatus: (index) => enemyVisionStatus(enemies[index]),
     arrowStates: () => arrows.map((a) => ({ owner: a.owner, x: +a.mesh.position.x.toFixed(2), y: +a.mesh.position.y.toFixed(2), z: +a.mesh.position.z.toFixed(2), vx: +a.vel.x.toFixed(1), vy: +a.vel.y.toFixed(1), vz: +a.vel.z.toFixed(1), stuck: a.stuck })),
     aimAtPoint: (x, y, z) => {
       const target = new THREE.Vector3();

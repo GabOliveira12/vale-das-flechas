@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node tests/smoke.mjs"
+    "test": "node tests/smoke.mjs && node tests/level-runtime.mjs"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.3.2",

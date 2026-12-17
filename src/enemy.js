@@ -1,15 +1,15 @@
 // Arqueiro inimigo: IA, visão/LOS, mira, tiro, vida e morte (lontras).
 import * as THREE from 'three';
 import {
-  PLAY_RADIUS, DETECT_RANGE, VISION_HALF_ANGLE, VISION_CROUCH_FACTOR,
-  VISION_NEAR, LEASH_RANGE, terrainHeight, waterDepth, clamp, damp, dampAngle,
+  DETECT_RANGE, VISION_HALF_ANGLE, VISION_CROUCH_FACTOR,
+  VISION_NEAR, LEASH_RANGE, clamp, damp, dampAngle,
 } from './config.js';
 import { state, enemies, shared, hooks } from './state.js';
 import { createArcher, animateArcher, setNockedVisible, flashCharacter } from './character.js';
 import { spawnArrow, solveBallistic, spatialVolume, dropArrowPickup } from './arrows.js';
 import { spawnBurst, spawnLeafBurst } from './particles.js';
 import { updateHUD } from './hud.js';
-import { firstSolidHitInfo } from './collision.js';
+import { firstSolidHitInfo, pushOutOfSolids } from './collision.js';
 
 // ---- Arqueiro inimigo ----------------------------------------------------
 let alertTexture = null;
@@ -114,7 +114,7 @@ export function enemyVisionStatus(e) {
   // O relevo também pode esconder o jogador.
   for (let t = 0.12; t < 0.95; t += 0.1) {
     const tx = e.pos.x + dx * t, tz = e.pos.z + dz * t;
-    const th = terrainHeight(tx, tz);
+    const th = shared.level.terrainAt(tx, tz);
     if (th + 0.18 > eyeY + (targetY - eyeY) * t) {
       return { ok: false, reason: 'terrain', dist, range, t, x: tx, z: tz, terrainY: th };
     }
@@ -163,7 +163,9 @@ export function updateVisionDebug() {
     if (st.reason === 'terrain') line += ` relevo t=${debugNum(st.t)} x=${debugNum(st.x)} z=${debugNum(st.z)} h=${debugNum(st.terrainY)}`;
     if (st.reason === 'solid') {
       const b = st.blocker;
-      if (b.kind === 'collider') {
+      if (b.kind === 'collider' && b.shape === 'box') {
+        line += ` colisor#${b.index} caixa x=[${debugNum(b.minX)},${debugNum(b.maxX)}] z=[${debugNum(b.minZ)},${debugNum(b.maxZ)}] y0=${debugNum(b.y0)} y1=${debugNum(b.y1)}`;
+      } else if (b.kind === 'collider') {
         line += ` colisor#${b.index} x=${debugNum(b.x)} z=${debugNum(b.z)} r=${debugNum(b.r)} y0=${debugNum(b.y0)} y1=${debugNum(b.y1)}`;
       } else {
         line += ` superfície#${b.index}(${b.surfaceKind}) x=${debugNum(b.x)} z=${debugNum(b.z)} y=${debugNum(b.y)}`;
@@ -193,7 +195,7 @@ function updateVisionCone(e, active) {
     arr[j] = px;
     // Arqueiros de copa projetam o cone no plano do deck; os do chão
     // continuam colados ao relevo.
-    arr[j + 1] = e.anchored ? e.pos.y + 0.18 : terrainHeight(px, pz) + 0.18;
+    arr[j + 1] = e.anchored ? e.pos.y + 0.18 : shared.level.terrainAt(px, pz) + 0.18;
     arr[j + 2] = pz;
   }
   e.visionCone.geometry.attributes.position.needsUpdate = true;
@@ -218,7 +220,7 @@ function createHealthBar() {
 export class Archer {
   constructor(spawn, index) {
     this.index = index;
-    const homeY = spawn.y !== undefined ? spawn.y : terrainHeight(spawn.x, spawn.z);
+    const homeY = spawn.y !== undefined ? spawn.y : shared.level.terrainAt(spawn.x, spawn.z);
     this.home = new THREE.Vector3(spawn.x, homeY, spawn.z);
     this.anchored = !!spawn.anchored;
     this.level = spawn.level || 0;
@@ -491,12 +493,8 @@ export class Archer {
         this.pos.z += moveZ * speed * dt;
       }
       resolveEnemy(this, prevX, prevZ);
-      const r = Math.hypot(this.pos.x, this.pos.z);
-      if (r > PLAY_RADIUS) {
-        this.pos.x *= PLAY_RADIUS / r;
-        this.pos.z *= PLAY_RADIUS / r;
-      }
-      this.pos.y = terrainHeight(this.pos.x, this.pos.z);
+      shared.level.bounds.clampXZ(this.pos);
+      this.pos.y = shared.level.terrainAt(this.pos.x, this.pos.z);
     }
     this.speed = speed;
     this.moveAmount = clamp(speed / 3, 0, 1);
@@ -589,23 +587,11 @@ export class Archer {
 
 export function resolveEnemy(e, prevX, prevZ) {
   // Reverte se entrou na água.
-  if (waterDepth(e.pos.x, e.pos.z) > 0.1) {
+  if (shared.level.waterAt(e.pos.x, e.pos.z) > 0.1) {
     e.pos.x = prevX;
     e.pos.z = prevZ;
   }
-  for (const c of shared.world.colliders) {
-    if (!hooks.colliderActiveAtY(c, e.pos.y)) continue;
-    const dx = e.pos.x - c.x;
-    const dz = e.pos.z - c.z;
-    const min = 0.45 + c.r;
-    const d2 = dx * dx + dz * dz;
-    if (d2 < min * min) {
-      const d = Math.sqrt(d2) || 0.001;
-      const push = (min - d) / d;
-      e.pos.x += dx * push;
-      e.pos.z += dz * push;
-    }
-  }
+  pushOutOfSolids(e.pos, 0.45, e.pos.y);
   for (const other of enemies) {
     if (other === e || !other.alive) continue;
     if (Math.abs(e.pos.y - other.pos.y) > 1.9) continue;
