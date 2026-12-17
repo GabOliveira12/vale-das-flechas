@@ -42,6 +42,7 @@ export const gamepad = {
 // em que rodam, nunca no topo do arquivo.)
 export const shared = {
   scene: null,
+  canvas: null,
   camera: null,
   renderer: null,
   world: null,
@@ -67,6 +68,8 @@ export const hooks = {
   supportHeightAt: null,
   canGrabGlider: null,
   ladderAction: null,
+  enemyVisionRange: null,
+  requestLock: null,
   drawWorldMap: null,
   drawHudMinimap: null,
 };

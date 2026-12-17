@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { clamp, MAX_CHARGE, FAINT_TIME, MAX_HEALTH } from './config.js';
 import { state, enemies, shared, hooks } from './state.js';
+import { drawWorldMap, drawHudMinimap } from './map.js';
 
 // ---- Setup do canvas/textura da HUD ---------------------------------------
 export const hudCanvas = document.createElement('canvas');
@@ -662,7 +663,7 @@ export function drawHud() {
     return;
   }
   if (state.mode === 'map') {
-    hooks.drawWorldMap(ctx, w, h, now);
+    drawWorldMap(ctx, w, h, now);
     return;
   }
   // HUD maior: desenha em unidades lógicas 427x240 (1.5x) e deixa o PS1 ampliar.
@@ -677,6 +678,6 @@ export function drawHud() {
   drawHudToast(ctx, vw, vh, now, 0);
   drawHudVignette(ctx, vw, vh, now);
   drawHudHitmarker(ctx, vw, vh, now);
-  hooks.drawHudMinimap(ctx, vw, vh, now);
+  drawHudMinimap(ctx, vw, vh, now);
   ctx.restore();
 }

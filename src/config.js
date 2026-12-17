@@ -6,6 +6,7 @@ export const WATER = { x: 23, z: 14, radius: 10.8 };
 export const SUN_DIR = new THREE.Vector3(-0.55, 0.31, -0.76).normalize();
 export const MAX_HEALTH = 5;
 export const FAINT_TIME = 2.5;
+export const VISION_HALF_ANGLE = Math.PI / 3;
 
 // Constantes de tiro/flechas (compartilhadas entre jogo, jogador e HUD).
 export const FORWARD = new THREE.Vector3(0, 0, 1);
