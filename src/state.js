@@ -85,6 +85,7 @@ export const hooks = {
   moveOverlayFocus: null,
   activateOverlayFocus: null,
   tryShove: null,
+  triggerWin: null,
   drawWorldMap: null,
   drawHudMinimap: null,
 };

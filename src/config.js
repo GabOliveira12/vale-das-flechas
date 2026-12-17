@@ -14,7 +14,11 @@ export const DASH_DURATION = 0.65;
 export const DASH_COOLDOWN = 0.95;
 export const STEP_UP_HEIGHT = 0.62;
 export const STEP_DOWN_HEIGHT = 0.9;
+export const DETECT_RANGE = 15;
 export const VISION_HALF_ANGLE = Math.PI / 3;
+export const VISION_CROUCH_FACTOR = 0.55;
+export const VISION_NEAR = 2.2;
+export const LEASH_RANGE = 24;
 
 // Constantes de tiro/flechas (compartilhadas entre jogo, jogador e HUD).
 export const FORWARD = new THREE.Vector3(0, 0, 1);
