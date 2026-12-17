@@ -130,6 +130,9 @@ export function firstSolidHitInfo(a, b, includeSurfaces = true) {
   const colliders = shared.level.colliders;
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
+    // Grades de canil: bloqueiam pés (pushOutOfSolids), mas têm vãos para
+    // flechas e linha de visão. Ver casa.js (blocksProjectiles: false).
+    if (c.blocksProjectiles === false) continue;
     if (isBoxCollider(c)) {
       const ys = colliderYRange(c);
       let tmin = 0, tmax = 1;

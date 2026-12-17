@@ -10,6 +10,7 @@ import { BASE_FOV, camDistBase } from '../config.js';
 import { setActiveLevel } from './level-runtime.js';
 import { PHASE_DEFS, createPlaceholderLevel } from './placeholders.js';
 import { createPoraoLevel } from './porao.js';
+import { createCasaLevel } from './casa.js';
 
 function addFade() {
   const el = document.createElement('div');
@@ -99,7 +100,7 @@ export function createLevelManager({ valeRoot, valeLevel }) {
     state.campaign.unlocked = {};
     state.campaign.flags = {};
 
-    const level = index === 0 ? createPoraoLevel() : createPlaceholderLevel(index);
+    const level = index === 0 ? createPoraoLevel() : index === 1 ? createCasaLevel() : createPlaceholderLevel(index);
     shared.scene.add(level.root);
     current = level;
     setActiveLevel(level);

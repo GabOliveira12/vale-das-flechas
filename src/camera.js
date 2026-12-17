@@ -7,6 +7,23 @@ import { updateTrail, removeArrow } from './arrows.js';
 import { firstSolidHitInfo } from './collision.js';
 
 // ---- Câmera --------------------------------------------------------------
+// Pivô da câmera (peito + ombro). Em ambientes fechados o ombro encolhe se
+// cair na parede, para não puxar o olhar para dentro da alvenaria.
+export function getCameraTarget(out = new THREE.Vector3()) {
+  const gl = shared.player.gliding;
+  out.set(shared.player.pos.x, shared.player.pos.y + (gl ? 2.05 : 1.55), shared.player.pos.z);
+  const right = new THREE.Vector3(-Math.cos(cameraState.camYaw), 0, Math.sin(cameraState.camYaw));
+  let shoulder = CAM_SHOULDER;
+  if (shared.level.cameraCollision) {
+    const base = out.clone();
+    const shifted = base.clone().addScaledVector(right, CAM_SHOULDER);
+    const hit = firstSolidHitInfo(base, shifted, false);
+    if (hit) shoulder = Math.max(0, hit.t * CAM_SHOULDER - 0.3);
+  }
+  out.addScaledVector(right, shoulder);
+  return out;
+}
+
 export function updateCamera(dt, realDt) {
   if (cameraState.debugCam) {
     cameraState.camYaw = cameraState.debugCam.yaw;
@@ -14,9 +31,7 @@ export function updateCamera(dt, realDt) {
     cameraState.camDist = cameraState.debugCam.dist;
   }
   const gl = shared.player.gliding;
-  const target = new THREE.Vector3(shared.player.pos.x, shared.player.pos.y + (gl ? 2.05 : 1.55), shared.player.pos.z);
-  const right = new THREE.Vector3(-Math.cos(cameraState.camYaw), 0, Math.sin(cameraState.camYaw));
-  target.addScaledVector(right, CAM_SHOULDER);
+  const target = getCameraTarget(new THREE.Vector3());
   const cosP = Math.cos(cameraState.camPitch);
   const sinP = Math.sin(cameraState.camPitch);
   const dir = new THREE.Vector3(Math.sin(cameraState.camYaw) * cosP, -sinP, Math.cos(cameraState.camYaw) * cosP);
@@ -38,7 +53,10 @@ export function updateCamera(dt, realDt) {
     const hit = firstSolidHitInfo(target, desired, false);
     if (hit) {
       const dx = desired.x - target.x, dy = desired.y - target.y, dz = desired.z - target.z;
-      const t = Math.max(0.1, hit.t - 0.04);
+      // Paredes têm 1,5 m de espessura no grid: em vez de colar a câmera no
+      // jogador, deixa-a entrar um pouco na parede (faces de caixa são
+      // frente-para-fora; por dentro ela não oclui a visão).
+      const t = Math.max(0.4, hit.t - 0.04);
       desired.set(target.x + dx * t, target.y + dy * t, target.z + dz * t);
     }
   }

@@ -15550,6 +15550,126 @@ body {
       return new _BoxGeometry(data.width, data.height, data.depth, data.widthSegments, data.heightSegments, data.depthSegments);
     }
   };
+  var CapsuleGeometry = class _CapsuleGeometry extends BufferGeometry {
+    /**
+     * Constructs a new capsule geometry.
+     *
+     * @param {number} [radius=1] - Radius of the capsule.
+     * @param {number} [height=1] - Height of the middle section.
+     * @param {number} [capSegments=4] - Number of curve segments used to build each cap.
+     * @param {number} [radialSegments=8] - Number of segmented faces around the circumference of the capsule. Must be an integer >= 3.
+     * @param {number} [heightSegments=1] - Number of rows of faces along the height of the middle section. Must be an integer >= 1.
+     */
+    constructor(radius = 1, height = 1, capSegments = 4, radialSegments = 8, heightSegments = 1) {
+      super();
+      this.type = "CapsuleGeometry";
+      this.parameters = {
+        radius,
+        height,
+        capSegments,
+        radialSegments,
+        heightSegments
+      };
+      height = Math.max(0, height);
+      capSegments = Math.max(1, Math.floor(capSegments));
+      radialSegments = Math.max(3, Math.floor(radialSegments));
+      heightSegments = Math.max(1, Math.floor(heightSegments));
+      const indices = [];
+      const vertices = [];
+      const normals = [];
+      const uvs = [];
+      const halfHeight = height / 2;
+      const capArcLength = Math.PI / 2 * radius;
+      const cylinderPartLength = height;
+      const totalArcLength = 2 * capArcLength + cylinderPartLength;
+      const numVerticalSegments = capSegments * 2 + heightSegments;
+      const verticesPerRow = radialSegments + 1;
+      const normal = new Vector3();
+      const vertex2 = new Vector3();
+      for (let iy = 0; iy <= numVerticalSegments; iy++) {
+        let currentArcLength = 0;
+        let profileY = 0;
+        let profileRadius = 0;
+        let normalYComponent = 0;
+        if (iy <= capSegments) {
+          const segmentProgress = iy / capSegments;
+          const angle = segmentProgress * Math.PI / 2;
+          profileY = -halfHeight - radius * Math.cos(angle);
+          profileRadius = radius * Math.sin(angle);
+          normalYComponent = -radius * Math.cos(angle);
+          currentArcLength = segmentProgress * capArcLength;
+        } else if (iy <= capSegments + heightSegments) {
+          const segmentProgress = (iy - capSegments) / heightSegments;
+          profileY = -halfHeight + segmentProgress * height;
+          profileRadius = radius;
+          normalYComponent = 0;
+          currentArcLength = capArcLength + segmentProgress * cylinderPartLength;
+        } else {
+          const segmentProgress = (iy - capSegments - heightSegments) / capSegments;
+          const angle = segmentProgress * Math.PI / 2;
+          profileY = halfHeight + radius * Math.sin(angle);
+          profileRadius = radius * Math.cos(angle);
+          normalYComponent = radius * Math.sin(angle);
+          currentArcLength = capArcLength + cylinderPartLength + segmentProgress * capArcLength;
+        }
+        const v = Math.max(0, Math.min(1, currentArcLength / totalArcLength));
+        let uOffset = 0;
+        if (iy === 0) {
+          uOffset = 0.5 / radialSegments;
+        } else if (iy === numVerticalSegments) {
+          uOffset = -0.5 / radialSegments;
+        }
+        for (let ix = 0; ix <= radialSegments; ix++) {
+          const u = ix / radialSegments;
+          const theta = u * Math.PI * 2;
+          const sinTheta = Math.sin(theta);
+          const cosTheta = Math.cos(theta);
+          vertex2.x = -profileRadius * cosTheta;
+          vertex2.y = profileY;
+          vertex2.z = profileRadius * sinTheta;
+          vertices.push(vertex2.x, vertex2.y, vertex2.z);
+          normal.set(
+            -profileRadius * cosTheta,
+            normalYComponent,
+            profileRadius * sinTheta
+          );
+          normal.normalize();
+          normals.push(normal.x, normal.y, normal.z);
+          uvs.push(u + uOffset, v);
+        }
+        if (iy > 0) {
+          const prevIndexRow = (iy - 1) * verticesPerRow;
+          for (let ix = 0; ix < radialSegments; ix++) {
+            const i1 = prevIndexRow + ix;
+            const i2 = prevIndexRow + ix + 1;
+            const i3 = iy * verticesPerRow + ix;
+            const i4 = iy * verticesPerRow + ix + 1;
+            indices.push(i1, i2, i3);
+            indices.push(i2, i4, i3);
+          }
+        }
+      }
+      this.setIndex(indices);
+      this.setAttribute("position", new Float32BufferAttribute(vertices, 3));
+      this.setAttribute("normal", new Float32BufferAttribute(normals, 3));
+      this.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
+    }
+    copy(source) {
+      super.copy(source);
+      this.parameters = Object.assign({}, source.parameters);
+      return this;
+    }
+    /**
+     * Factory method for creating an instance of this class from the given
+     * JSON object.
+     *
+     * @param {Object} data - A JSON object representing the serialized geometry.
+     * @return {CapsuleGeometry} A new instance.
+     */
+    static fromJSON(data) {
+      return new _CapsuleGeometry(data.radius, data.height, data.capSegments, data.radialSegments, data.heightSegments);
+    }
+  };
   var CircleGeometry = class _CircleGeometry extends BufferGeometry {
     /**
      * Constructs a new circle geometry.
@@ -26931,8 +27051,8 @@ body {
         addUniform(container, subscript === void 0 ? new SingleUniform(id, activeInfo, addr) : new PureArrayUniform(id, activeInfo, addr));
         break;
       } else {
-        const map2 = container.map;
-        let next = map2[id];
+        const map3 = container.map;
+        let next = map3[id];
         if (next === void 0) {
           next = new StructuredUniform(id);
           addUniform(container, next);
@@ -28136,12 +28256,12 @@ body {
       return properties.has(object);
     }
     function get(object) {
-      let map2 = properties.get(object);
-      if (map2 === void 0) {
-        map2 = {};
-        properties.set(object, map2);
+      let map3 = properties.get(object);
+      if (map3 === void 0) {
+        map3 = {};
+        properties.set(object, map3);
       }
-      return map2;
+      return map3;
     }
     function remove(object) {
       properties.delete(object);
@@ -31932,11 +32052,11 @@ void main() {
   var _m = /* @__PURE__ */ new Matrix3();
   _m.set(-1, 0, 0, 0, 1, 0, 0, 0, 1);
   function WebGLMaterials(renderer2, properties) {
-    function refreshTransformUniform(map2, uniform) {
-      if (map2.matrixAutoUpdate === true) {
-        map2.updateMatrix();
+    function refreshTransformUniform(map3, uniform) {
+      if (map3.matrixAutoUpdate === true) {
+        map3.updateMatrix();
       }
-      uniform.value.copy(map2.matrix);
+      uniform.value.copy(map3.matrix);
     }
     function refreshFogUniforms(uniforms, fog) {
       fog.color.getRGB(uniforms.fogColor.value, getUnlitUniformColorSpace(renderer2));
@@ -34993,8 +35113,8 @@ void main() {
       const A = [bx - px2, 0, bz - pz2];
       const B = [bx + px2, 0, bz + pz2];
       const C = [tipX + px2 * 0.25, h, tipZ + pz2 * 0.25];
-      const D2 = [tipX - px2 * 0.25, h, tipZ - pz2 * 0.25];
-      positions.push(A, B, C, A, C, D2);
+      const D3 = [tipX - px2 * 0.25, h, tipZ - pz2 * 0.25];
+      positions.push(A, B, C, A, C, D3);
       for (let k = 0; k < 6; k++) {
         tmp3.copy(dark).lerp(light, k < 3 ? 0 : 0.85 + (k - 3) * 0.15);
         colors.push(tmp3.r, tmp3.g, tmp3.b);
@@ -40942,6 +41062,7 @@ void main() {
     const colliders = shared.level.colliders;
     for (let i = 0; i < colliders.length; i++) {
       const c = colliders[i];
+      if (c.blocksProjectiles === false) continue;
       if (isBoxCollider(c)) {
         const ys = colliderYRange(c);
         let tmin = 0, tmax = 1;
@@ -42306,6 +42427,11 @@ void main() {
         if (t > 0 && t < best) best = t;
       }
     }
+    for (const t of shared.level.targets || []) {
+      if (t.active === false || !t.center) continue;
+      const d = raySphere(origin, dir, t.center, t.radius || 0.36);
+      if (d > 0 && d < best) best = d;
+    }
     return best;
   }
   function raySphere(origin, dir, center, radius) {
@@ -42353,6 +42479,25 @@ void main() {
       const hitEnd = solidHit || next;
       let hit = false;
       let replayStarted = false;
+      if (a.owner === "player" && shared.level.targets && shared.level.onArrowHit) {
+        let targetHit = null;
+        for (const t of shared.level.targets) {
+          if (t.active === false || !t.center) continue;
+          if (segmentHitsSphere(prev, hitEnd, t.center, t.radius || 0.32)) {
+            targetHit = t;
+            break;
+          }
+        }
+        if (targetHit) {
+          const accepted = shared.level.onArrowHit(targetHit, a);
+          if (accepted !== false) {
+            spawnBurst(targetHit.center.clone(), [16773560, 16761162, 16777215], 8, { gravity: -5, speed: 2.6 });
+            removeArrow(a);
+            arrows.splice(i, 1);
+            continue;
+          }
+        }
+      }
       if (a.owner === "player") {
         for (const e of enemies) {
           if (!e.alive) continue;
@@ -42457,6 +42602,20 @@ void main() {
   }
 
   // src/camera.js
+  function getCameraTarget(out = new Vector3()) {
+    const gl = shared.player.gliding;
+    out.set(shared.player.pos.x, shared.player.pos.y + (gl ? 2.05 : 1.55), shared.player.pos.z);
+    const right = new Vector3(-Math.cos(cameraState.camYaw), 0, Math.sin(cameraState.camYaw));
+    let shoulder = CAM_SHOULDER;
+    if (shared.level.cameraCollision) {
+      const base = out.clone();
+      const shifted = base.clone().addScaledVector(right, CAM_SHOULDER);
+      const hit = firstSolidHitInfo(base, shifted, false);
+      if (hit) shoulder = Math.max(0, hit.t * CAM_SHOULDER - 0.3);
+    }
+    out.addScaledVector(right, shoulder);
+    return out;
+  }
   function updateCamera(dt, realDt) {
     if (cameraState.debugCam) {
       cameraState.camYaw = cameraState.debugCam.yaw;
@@ -42464,9 +42623,7 @@ void main() {
       cameraState.camDist = cameraState.debugCam.dist;
     }
     const gl = shared.player.gliding;
-    const target = new Vector3(shared.player.pos.x, shared.player.pos.y + (gl ? 2.05 : 1.55), shared.player.pos.z);
-    const right = new Vector3(-Math.cos(cameraState.camYaw), 0, Math.sin(cameraState.camYaw));
-    target.addScaledVector(right, CAM_SHOULDER);
+    const target = getCameraTarget(new Vector3());
     const cosP = Math.cos(cameraState.camPitch);
     const sinP = Math.sin(cameraState.camPitch);
     const dir = new Vector3(Math.sin(cameraState.camYaw) * cosP, -sinP, Math.cos(cameraState.camYaw) * cosP);
@@ -42484,7 +42641,7 @@ void main() {
       const hit = firstSolidHitInfo(target, desired, false);
       if (hit) {
         const dx = desired.x - target.x, dy = desired.y - target.y, dz = desired.z - target.z;
-        const t = Math.max(0.1, hit.t - 0.04);
+        const t = Math.max(0.4, hit.t - 0.04);
         desired.set(target.x + dx * t, target.y + dy * t, target.z + dz * t);
       }
     }
@@ -44323,12 +44480,12 @@ void main() {
 
   // src/levels/grid.js
   var VALID_CELLS = /* @__PURE__ */ new Set(["#", " ", "S", "E", "G", "K", "A"]);
-  function cellToWorld(map2, row, col) {
-    const cs = map2.cellSize;
+  function cellToWorld(map3, row, col) {
+    const cs = map3.cellSize;
     return {
       x: col * cs + cs / 2,
       z: row * cs + cs / 2,
-      y: map2.floorY
+      y: map3.floorY
     };
   }
   function buildWallColliders(cells, width, height, cellSize, floorY, ceilingY) {
@@ -44384,7 +44541,7 @@ void main() {
       }
     }
     const cells = rows.map((row) => row.split(""));
-    const map2 = {
+    const map3 = {
       id: options.id || "mapa",
       name: options.name || options.id || "Mapa",
       width,
@@ -44408,14 +44565,14 @@ void main() {
       for (let c = 0; c < width; c++) {
         const ch = cells[r][c];
         if (ch === " ") continue;
-        const pos = cellToWorld(map2, r, c);
+        const pos = cellToWorld(map3, r, c);
         const item = { row: r, col: c, ...pos };
-        if (ch === "S") map2.spawns.push(item);
-        else if (ch === "E") map2.exits.push(item);
-        else if (ch === "A") map2.archers.push(item);
+        if (ch === "S") map3.spawns.push(item);
+        else if (ch === "E") map3.exits.push(item);
+        else if (ch === "A") map3.archers.push(item);
         else if (ch === "G") {
           gateCount++;
-          map2.gates.push({ ...item, id: `grade-${gateCount}`, box: {
+          map3.gates.push({ ...item, id: `grade-${gateCount}`, box: {
             kind: "box",
             minX: c * cellSize,
             maxX: (c + 1) * cellSize,
@@ -44426,7 +44583,7 @@ void main() {
           } });
         } else if (ch === "K") {
           lockCount++;
-          map2.locks.push({
+          map3.locks.push({
             ...item,
             id: lockCount === 1 ? options.lockId || "cadeado" : `${options.lockId || "cadeado"}-${lockCount}`,
             locked: true,
@@ -44443,11 +44600,11 @@ void main() {
         }
       }
     }
-    map2.spawn = map2.spawns[0] || null;
-    map2.exit = map2.exits[0] || null;
-    map2.wallColliders = buildWallColliders(cells, width, height, cellSize, floorY, ceilingY);
-    map2.colliders = map2.wallColliders;
-    return map2;
+    map3.spawn = map3.spawns[0] || null;
+    map3.exit = map3.exits[0] || null;
+    map3.wallColliders = buildWallColliders(cells, width, height, cellSize, floorY, ceilingY);
+    map3.colliders = map3.wallColliders;
+    return map3;
   }
 
   // src/levels/maps.js
@@ -44819,6 +44976,385 @@ void main() {
     });
   }
 
+  // src/levels/casa.js
+  var map2 = parseGrid(CAMPAIGN_MAPS.casa.rows, CAMPAIGN_MAPS.casa);
+  var W2 = map2.width * map2.cellSize;
+  var D2 = map2.height * map2.cellSize;
+  function makeStoneTexture2(base, seed) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const g = c.getContext("2d");
+    const rng = mulberry32(seed);
+    g.imageSmoothingEnabled = false;
+    g.fillStyle = base;
+    g.fillRect(0, 0, 64, 64);
+    for (let i = 0; i < 240; i++) {
+      g.fillStyle = rng() < 0.5 ? "rgba(0,0,0,0.14)" : "rgba(220,225,240,0.09)";
+      g.fillRect(Math.floor(rng() * 64), Math.floor(rng() * 64), 1 + Math.floor(rng() * 5), 1 + Math.floor(rng() * 3));
+    }
+    for (let y = 0; y < 64; y += 16) {
+      g.fillStyle = "rgba(9,11,20,0.28)";
+      g.fillRect(0, y, 64, 1);
+    }
+    const tex = new CanvasTexture(c);
+    tex.wrapS = tex.wrapT = RepeatWrapping;
+    tex.magFilter = NearestFilter;
+    tex.minFilter = NearestFilter;
+    tex.colorSpace = SRGBColorSpace;
+    return tex;
+  }
+  function makeGlowTexture2() {
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const g = c.getContext("2d");
+    const grad = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+    grad.addColorStop(0, "rgba(255,255,238,1)");
+    grad.addColorStop(0.25, "rgba(255,231,157,0.92)");
+    grad.addColorStop(0.65, "rgba(255,183,93,0.3)");
+    grad.addColorStop(1, "rgba(255,150,60,0)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    const tex = new CanvasTexture(c);
+    tex.colorSpace = SRGBColorSpace;
+    return tex;
+  }
+  function makeBowl(color) {
+    const g = new Group();
+    const mat = new MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.05, side: DoubleSide });
+    const outside = new Mesh(new CylinderGeometry(0.43, 0.28, 0.17, 14, 1, true), mat);
+    outside.position.y = 0.085;
+    g.add(outside);
+    const bottom = new Mesh(new CylinderGeometry(0.28, 0.26, 0.035, 14), mat);
+    bottom.position.y = 0.018;
+    g.add(bottom);
+    return g;
+  }
+  function makeBed(color) {
+    const g = new Group();
+    const baseMat = new MeshStandardMaterial({ color: 3878965, roughness: 1 });
+    const cushionMat = new MeshStandardMaterial({ color, roughness: 0.9 });
+    const base = new Mesh(new CylinderGeometry(0.62, 0.58, 0.1, 16), baseMat);
+    base.position.y = 0.05;
+    g.add(base);
+    const cushion = new Mesh(new CylinderGeometry(0.48, 0.48, 0.12, 16), cushionMat);
+    cushion.position.y = 0.14;
+    g.add(cushion);
+    const rim = new Mesh(new TorusGeometry(0.54, 0.045, 6, 20), cushionMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.13;
+    g.add(rim);
+    return g;
+  }
+  function makeBone() {
+    const g = new Group();
+    const mat = new MeshStandardMaterial({ color: 14209208, roughness: 0.9, flatShading: true });
+    const bone = new Mesh(new CapsuleGeometry(0.035, 0.42, 3, 6), mat);
+    bone.rotation.z = Math.PI / 2;
+    bone.position.y = 0.07;
+    g.add(bone);
+    for (const x of [-0.26, 0.26]) {
+      const knob = new Mesh(new SphereGeometry(0.07, 6, 5), mat);
+      knob.position.set(x, 0.07, 0);
+      g.add(knob);
+    }
+    return g;
+  }
+  function makeCrate() {
+    const g = new Group();
+    const mat = new MeshStandardMaterial({ color: 5849651, roughness: 1 });
+    const body = new Mesh(new BoxGeometry(0.8, 0.55, 0.8), mat);
+    body.position.y = 0.275;
+    g.add(body);
+    const bandMat = new MeshStandardMaterial({ color: 3220767, roughness: 1 });
+    for (const y of [0.1, 0.45]) {
+      const band = new Mesh(new BoxGeometry(0.83, 0.035, 0.83), bandMat);
+      band.position.y = y;
+      g.add(band);
+    }
+    return g;
+  }
+  function makeTable() {
+    const g = new Group();
+    const wood = new MeshStandardMaterial({ color: 6112568, roughness: 1 });
+    const top = new Mesh(new BoxGeometry(1.5, 0.1, 0.8), wood);
+    top.position.y = 0.72;
+    g.add(top);
+    for (const x of [-0.63, 0.63]) for (const z of [-0.29, 0.29]) {
+      const leg = new Mesh(new BoxGeometry(0.1, 0.67, 0.1), wood);
+      leg.position.set(x, 0.335, z);
+      g.add(leg);
+    }
+    return g;
+  }
+  function createCasaLevel() {
+    const group = new Group();
+    group.name = "fase-casa";
+    const floorY = map2.floorY;
+    const ceilingY = map2.ceilingY;
+    const height = ceilingY - floorY;
+    const rng = mulberry32(212181264);
+    const floorTex = makeStoneTexture2("#5f6579", 13261313);
+    floorTex.repeat.set(10, 10);
+    const floor = new Mesh(
+      new PlaneGeometry(W2, D2),
+      new MeshStandardMaterial({ color: 9607597, map: floorTex, roughness: 1, metalness: 0 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(W2 / 2, floorY, D2 / 2);
+    group.add(floor);
+    const ceiling = new Mesh(
+      new PlaneGeometry(W2, D2),
+      new MeshStandardMaterial({ color: 1382694, roughness: 1, side: DoubleSide })
+    );
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.set(W2 / 2, ceilingY, D2 / 2);
+    group.add(ceiling);
+    const wallTex = makeStoneTexture2("#5e6278", 13261314);
+    wallTex.repeat.set(2, 2);
+    const wallMat = new MeshStandardMaterial({ color: 8751521, map: wallTex, roughness: 1, metalness: 0 });
+    const unitBox = new BoxGeometry(1, 1, 1);
+    for (const b of map2.wallColliders) {
+      const mesh = new Mesh(unitBox, wallMat);
+      mesh.scale.set(b.maxX - b.minX, height, b.maxZ - b.minZ);
+      mesh.position.set((b.minX + b.maxX) / 2, floorY + height / 2, (b.minZ + b.maxZ) / 2);
+      group.add(mesh);
+    }
+    group.add(new HemisphereLight(5400195, 592658, 0.58));
+    const hallLight = new PointLight(10467806, 12, 26, 2);
+    hallLight.position.set(18, floorY + 3.7, 17.5);
+    group.add(hallLight);
+    const innerLight = new PointLight(8164285, 6, 15, 2);
+    innerLight.position.set(10, floorY + 3.1, 12);
+    group.add(innerLight);
+    const lampGlowTex = makeGlowTexture2();
+    const lampA = new PointLight(16757598, 14, 10, 2);
+    lampA.position.set(15.5, floorY + 2.7, 33.3);
+    group.add(lampA);
+    const lampB = new PointLight(16757598, 14, 10, 2);
+    lampB.position.set(18.9, floorY + 2.7, 33.3);
+    group.add(lampB);
+    for (const x of [15.5, 18.9]) {
+      const lamp = new Mesh(new SphereGeometry(0.13, 8, 6), new MeshBasicMaterial({ color: 16765066 }));
+      lamp.position.set(x, floorY + 2.7, 33.42);
+      group.add(lamp);
+      const glow = new Sprite(new SpriteMaterial({
+        map: lampGlowTex,
+        color: 16757598,
+        transparent: true,
+        opacity: 0.7,
+        depthWrite: false,
+        blending: AdditiveBlending
+      }));
+      glow.position.set(x, floorY + 2.7, 33.42);
+      glow.scale.set(1.4, 1.4, 1);
+      group.add(glow);
+    }
+    const ironMat = new MeshStandardMaterial({ color: 3420993, roughness: 0.45, metalness: 0.55 });
+    const gateColliders = [];
+    const barGeo = new CylinderGeometry(0.035, 0.035, 2.55, 5);
+    for (const gate of map2.gates) {
+      gateColliders.push({ ...gate.box, blocksProjectiles: false, gateId: gate.id });
+      for (let i = 0; i < 6; i++) {
+        const bar = new Mesh(barGeo, ironMat);
+        bar.position.set(gate.x - 0.62 + i * 0.248, floorY + 1.35, gate.z);
+        group.add(bar);
+      }
+      for (const y of [floorY + 0.28, floorY + 2.35]) {
+        const rail = new Mesh(new BoxGeometry(1.36, 0.06, 0.06), ironMat);
+        rail.position.set(gate.x, y, gate.z);
+        group.add(rail);
+      }
+    }
+    const lockDef = { ...map2.locks[0] };
+    const doorW = lockDef.box.maxX - lockDef.box.minX - 0.14;
+    const hingeX = lockDef.box.minX + 0.07;
+    const hingeZ = lockDef.box.maxZ - 0.15;
+    const doorPivot = new Group();
+    doorPivot.position.set(hingeX, floorY, hingeZ);
+    group.add(doorPivot);
+    const doorMat = new MeshStandardMaterial({ color: 4864304, roughness: 0.95 });
+    const door = new Mesh(new BoxGeometry(doorW, 2.85, 0.14), doorMat);
+    door.position.set(doorW / 2, 1.425, 0);
+    doorPivot.add(door);
+    for (const x of [0.24, 0.68, 1.12]) {
+      const plank = new Mesh(new BoxGeometry(0.055, 2.7, 0.02), new MeshStandardMaterial({ color: 2892061, roughness: 1 }));
+      plank.position.set(x, 1.425, 0.075);
+      doorPivot.add(plank);
+    }
+    const plateMat = new MeshBasicMaterial({ color: 15328472, side: DoubleSide });
+    const lockPlate = new Mesh(new CircleGeometry(0.19, 16), plateMat);
+    lockPlate.position.set(doorW / 2, 1.45, 0.078);
+    doorPivot.add(lockPlate);
+    const lockRing = new Mesh(new TorusGeometry(0.225, 0.028, 6, 20), plateMat);
+    lockRing.position.set(doorW / 2, 1.45, 0.082);
+    doorPivot.add(lockRing);
+    const lockBody = new Mesh(new BoxGeometry(0.16, 0.12, 0.035), new MeshBasicMaterial({ color: 15909197 }));
+    lockBody.position.set(doorW / 2, 1.17, 0.082);
+    doorPivot.add(lockBody);
+    const targetCenter = new Vector3(hingeX + doorW / 2, floorY + 1.45, hingeZ + 0.082);
+    const lockTarget = {
+      // A esfera é mais folgada que a placa visual: com o jogador encostado na
+      // porta o arco fica dentro da caixa do cadeado; ainda assim precisa abrir.
+      id: "porta-casa",
+      kind: "lock",
+      center: targetCenter,
+      radius: 0.9,
+      active: true,
+      hits: 0
+    };
+    const lockBox = { ...lockDef.box, kind: "box", lockId: "porta-casa" };
+    let level = null;
+    let doorOpen = false;
+    let doorAngle = 0;
+    const onArrowHit = (target, arrow) => {
+      if (!target || target.id !== "porta-casa" || target.active === false) return false;
+      target.active = false;
+      target.hits++;
+      lockDef.locked = false;
+      state.campaign.unlocked["porta-casa"] = true;
+      doorOpen = true;
+      if (level) {
+        const at = level.colliders.indexOf(lockBox);
+        if (at >= 0) level.colliders.splice(at, 1);
+      }
+      if (shared.audio && typeof shared.audio.hit === "function") shared.audio.hit(0.9);
+      return true;
+    };
+    const used = /* @__PURE__ */ new Set();
+    for (const a of map2.archers) used.add(`${a.row},${a.col}`);
+    for (const e of map2.exits) used.add(`${e.row},${e.col}`);
+    for (const g of map2.gates) used.add(`${g.row},${g.col}`);
+    for (const k of map2.locks) used.add(`${k.row},${k.col}`);
+    if (map2.spawn) used.add(`${map2.spawn.row},${map2.spawn.col}`);
+    const candidates = [];
+    for (let r = 3; r < 21; r++) {
+      for (let c = 2; c < 22; c++) {
+        if (map2.cells[r][c] !== " " || used.has(`${r},${c}`)) continue;
+        const wallNear = [map2.cells[r + 1]?.[c], map2.cells[r - 1]?.[c], map2.cells[r]?.[c + 1], map2.cells[r]?.[c - 1]].some((ch) => ch === "#");
+        if (wallNear && c !== 11) candidates.push([r, c]);
+      }
+    }
+    for (let i = candidates.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+    }
+    const place = (obj, cell, xJit = 0.3, zJit = 0.3) => {
+      const [r, c] = cell;
+      obj.position.set(c * map2.cellSize + map2.cellSize / 2 + (rng() - 0.5) * xJit, floorY, r * map2.cellSize + map2.cellSize / 2 + (rng() - 0.5) * zJit);
+      obj.rotation.y = rng() * Math.PI * 2;
+      group.add(obj);
+    };
+    const bowlColors = [4159416, 13936188, 12546104, 5085830];
+    let ci = 0;
+    for (let i = 0; i < 9 && ci < candidates.length; i++, ci++) place(makeBowl(bowlColors[i % bowlColors.length]), candidates[ci], 0.45, 0.45);
+    const bedColors = [9056304, 10186799, 8272965];
+    for (let i = 0; i < 6 && ci < candidates.length; i++, ci++) place(makeBed(bedColors[i % bedColors.length]), candidates[ci], 0.2, 0.2);
+    for (let i = 0; i < 4 && ci < candidates.length; i++, ci++) place(makeCrate(), candidates[ci], 0.2, 0.2);
+    for (let i = 0; i < 2 && ci < candidates.length; i++, ci++) place(makeTable(), candidates[ci], 0.1, 0.1);
+    for (let i = 0; i < 8 && ci < candidates.length; i++, ci++) {
+      const [r, c] = candidates[ci];
+      const bone = makeBone();
+      bone.position.set(c * map2.cellSize + 0.45 + rng() * 0.6, floorY + 0.02, r * map2.cellSize + 0.45 + rng() * 0.6);
+      bone.rotation.y = rng() * Math.PI * 2;
+      group.add(bone);
+    }
+    const dustPositions = [];
+    const dustBase = [];
+    let tries = 0;
+    while (dustBase.length < 70 && tries++ < 400) {
+      const r = 2 + Math.floor(rng() * 20), c = 2 + Math.floor(rng() * 20);
+      if (map2.cells[r][c] === "#") continue;
+      const x = c * map2.cellSize + rng() * map2.cellSize;
+      const z = r * map2.cellSize + rng() * map2.cellSize;
+      const y = floorY + 0.3 + rng() * 4.2;
+      dustBase.push({ x, y, z, phase: rng() * Math.PI * 2, speed: 0.16 + rng() * 0.3 });
+      dustPositions.push(x, y, z);
+    }
+    const dustGeo = new BufferGeometry();
+    dustGeo.setAttribute("position", new Float32BufferAttribute(dustPositions, 3));
+    const dust = new Points(dustGeo, new PointsMaterial({
+      color: 12569049,
+      size: 0.04,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0.26,
+      depthWrite: false
+    }));
+    dust.frustumCulled = false;
+    group.add(dust);
+    const center = { x: 18, z: 18 };
+    map2.archers.forEach((a, i) => {
+      enemies.push(new Archer({
+        x: a.x,
+        y: floorY,
+        z: a.z,
+        yaw: Math.atan2(center.x - a.x, center.z - a.z),
+        level: 1
+      }, i));
+    });
+    const colliders = [...map2.wallColliders, ...gateColliders, lockBox];
+    level = createLevelRuntime({
+      id: "casa",
+      index: 1,
+      name: "Casa",
+      floorY,
+      ceilingY,
+      spawn: { ...map2.spawn, y: floorY, yaw: Math.PI },
+      exit: { x: map2.exit.x, y: floorY, z: map2.exit.z, radius: 1.2, kind: "exit" },
+      root: group,
+      atmosphere: { fog: { color: 1054754, near: 12, far: 36 } },
+      cameraCollision: true,
+      colliders,
+      surfaces: [],
+      targets: [lockTarget],
+      gates: map2.gates,
+      locks: [lockDef],
+      bounds: createRectBounds(W2, D2),
+      groundAt: () => floorY,
+      surfaceAt: () => floorY,
+      terrainAt: () => floorY,
+      waterAt: () => 0,
+      onArrowHit,
+      interact: null,
+      update(dt, time) {
+        if (doorOpen && doorAngle < 1.45) {
+          doorAngle = Math.min(1.45, doorAngle + dt * 2.8);
+          doorPivot.rotation.y = doorAngle;
+        }
+        lampA.intensity = 14 * (0.9 + Math.sin(time * 4.1) * 0.07);
+        lampB.intensity = 14 * (0.9 + Math.sin(time * 3.7 + 1.2) * 0.07);
+        hallLight.intensity = 12 * (0.94 + Math.sin(time * 1.7) * 0.04);
+        const pos = dustGeo.attributes.position;
+        for (let i = 0; i < dustBase.length; i++) {
+          const d = dustBase[i];
+          pos.setY(i, d.y + Math.sin(time * d.speed + d.phase) * 0.18);
+          pos.setX(i, d.x + Math.sin(time * d.speed * 0.4 + d.phase) * 0.05);
+        }
+        pos.needsUpdate = true;
+      },
+      reset() {
+      },
+      dispose() {
+        group.removeFromParent();
+        const mats = /* @__PURE__ */ new Set();
+        const geos = /* @__PURE__ */ new Set();
+        group.traverse((o) => {
+          if (o.geometry) geos.add(o.geometry);
+          if (o.material) {
+            if (Array.isArray(o.material)) o.material.forEach((m) => mats.add(m));
+            else mats.add(o.material);
+          }
+        });
+        for (const g of geos) g.dispose();
+        for (const m of mats) {
+          if (m.map) m.map.dispose();
+          m.dispose();
+        }
+      }
+    });
+    return level;
+  }
+
   // src/levels/level-manager.js
   function addFade() {
     const el = document.createElement("div");
@@ -44900,7 +45436,7 @@ void main() {
       state.campaign.completed = false;
       state.campaign.unlocked = {};
       state.campaign.flags = {};
-      const level = index === 0 ? createPoraoLevel() : createPlaceholderLevel(index);
+      const level = index === 0 ? createPoraoLevel() : index === 1 ? createCasaLevel() : createPlaceholderLevel(index);
       shared.scene.add(level.root);
       current = level;
       setActiveLevel(level);
@@ -45557,20 +46093,35 @@ void main() {
         setLevel: (level) => setActiveLevel(level),
         visionStatus: (index) => enemyVisionStatus(enemies[index]),
         arrowStates: () => arrows.map((a) => ({ owner: a.owner, x: +a.mesh.position.x.toFixed(2), y: +a.mesh.position.y.toFixed(2), z: +a.mesh.position.z.toFixed(2), vx: +a.vel.x.toFixed(1), vy: +a.vel.y.toFixed(1), vz: +a.vel.z.toFixed(1), stuck: a.stuck })),
+        solidHitInfo: (ax, ay, az, bx, by, bz, includeSurfaces = true) => {
+          const hit = firstSolidHitInfo(new Vector3(ax, ay, az), new Vector3(bx, by, bz), includeSurfaces);
+          return hit ? { t: hit.t, point: { x: hit.point.x, y: hit.point.y, z: hit.point.z }, blocker: hit.blocker } : null;
+        },
+        pushOut: (x, y, z, radius) => {
+          const p = { x, y, z };
+          pushOutOfSolids(p, radius, p.y);
+          return { x: p.x, y: p.y, z: p.z };
+        },
+        cameraInfo: () => {
+          const dir = new Vector3();
+          shared.camera.getWorldDirection(dir);
+          const target = getCameraTarget(new Vector3());
+          return {
+            pos: [shared.camera.position.x, shared.camera.position.y, shared.camera.position.z],
+            dir: [dir.x, dir.y, dir.z],
+            target: [target.x, target.y, target.z],
+            yaw: cameraState.camYaw,
+            pitch: cameraState.camPitch,
+            dist: cameraState.camDist
+          };
+        },
         aimAtPoint: (x, y, z) => {
           const target = new Vector3();
-          const dir = new Vector3();
-          const camPos = new Vector3();
-          for (let i = 0; i < 10; i++) {
-            const right = new Vector3(-Math.cos(cameraState.camYaw), 0, Math.sin(cameraState.camYaw));
-            target.set(player.pos.x, player.pos.y + 1.55, player.pos.z).addScaledVector(right, CAM_SHOULDER);
-            const cp = Math.cos(cameraState.camPitch);
-            const sp = Math.sin(cameraState.camPitch);
-            dir.set(Math.sin(cameraState.camYaw) * cp, -sp, Math.cos(cameraState.camYaw) * cp);
-            camPos.copy(target).sub(dir.clone().multiplyScalar(cameraState.camDist));
-            const dx = x - camPos.x;
-            const dy = y - camPos.y;
-            const dz = z - camPos.z;
+          for (let i = 0; i < 12; i++) {
+            getCameraTarget(target);
+            const dx = x - target.x;
+            const dy = y - target.y;
+            const dz = z - target.z;
             cameraState.camYaw = Math.atan2(dx, dz);
             cameraState.camPitch = Math.asin(clamp2(-dy / (Math.hypot(dx, dz) || 1), -1, 1));
           }

@@ -230,6 +230,13 @@ export function computeAimDistance(origin, dir) {
       if (t > 0 && t < best) best = t;
     }
   }
+  // Alvos interativos (o cadeado da Casa) também atraem a mira: sem isso a
+  // flecha miraria além do alvo e passaria por baixo/ao lado em curta distância.
+  for (const t of shared.level.targets || []) {
+    if (t.active === false || !t.center) continue;
+    const d = raySphere(origin, dir, t.center, t.radius || 0.36);
+    if (d > 0 && d < best) best = d;
+  }
   return best;
 }
 
@@ -280,6 +287,27 @@ export function updateArrows(dt) {
     const hitEnd = solidHit || next;
     let hit = false;
     let replayStarted = false;
+
+    // Alvos interativos (ex.: o cadeado da Casa) só aceitam flecha do jogador.
+    // O teste vem antes do bloqueio de parede para que o alvo saliente na
+    // porta registre o acerto no mesmo segmento em que a flecha chegaria à
+    // caixa do cadeado.
+    if (a.owner === 'player' && shared.level.targets && shared.level.onArrowHit) {
+      let targetHit = null;
+      for (const t of shared.level.targets) {
+        if (t.active === false || !t.center) continue;
+        if (segmentHitsSphere(prev, hitEnd, t.center, t.radius || 0.32)) { targetHit = t; break; }
+      }
+      if (targetHit) {
+        const accepted = shared.level.onArrowHit(targetHit, a);
+        if (accepted !== false) {
+          spawnBurst(targetHit.center.clone(), [0xfff1b8, 0xffc14a, 0xffffff], 8, { gravity: -5, speed: 2.6 });
+          removeArrow(a);
+          arrows.splice(i, 1);
+          continue;
+        }
+      }
+    }
 
     if (a.owner === 'player') {
       for (const e of enemies) {

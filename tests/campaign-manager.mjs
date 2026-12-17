@@ -79,12 +79,11 @@ await page.waitForFunction(() => {
 }, null, { timeout: 5000 });
 const casa = await page.evaluate(() => window.__campaign.getState());
 check(casa.name === 'Casa', 'a segunda fase deveria se chamar Casa');
-check(casa.arrows === 0 && casa.particles === 0 && casa.enemies === 0 && casa.pickups === 0,
-  'a troca de fase não deveria deixar flechas, partículas, inimigos ou pickups');
-
-// O exit do nível também dispara a troca (sem usar advance).
-const exit = await page.evaluate(() => window.__vale.debug.getLevel().exit);
-await page.evaluate((ex) => { window.__vale.player.pos.set(ex.x, ex.y, ex.z); }, exit);
+check(casa.arrows === 0 && casa.particles === 0 && casa.enemies === 8 && casa.pickups === 0,
+  'a troca de fase não deveria deixar flechas, partículas, pickups ou inimigos da fase anterior');
+// A Casa real é coberta pelo teste específico (casa-phase). Aqui seguimos o
+// fluxo de fases do gerenciador para a Floresta.
+check(await page.evaluate(() => window.__campaign.advance()), 'advance deveria iniciar a transição da Casa para a Floresta');
 await page.waitForFunction(() => {
   const s = window.__campaign.getState();
   return s.phase === 2 && !s.transitioning && s.id === 'floresta';

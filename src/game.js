@@ -19,7 +19,6 @@ import {
   CHARGE_MAX_SPEED,
   ARROW_GRAVITY,
   BASE_FOV,
-  CAM_SHOULDER,
   camDistBase,
   FAINT_TIME,
   CROUCH_SPEED_FACTOR,
@@ -39,14 +38,14 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { state, enemies, arrows, particles, arrowPickups, keys, gamepad, shared, hooks, cameraState, inputState } from './state.js';
 import { spawnBurst, spawnLeafBurst, updateParticles } from './particles.js';
 import { spawnArrow, updateArrows, releaseArrow, removeArrow, updateTrail, raySphere, dropArrowPickup, clearArrowPickups, updateArrowPickups, solveBallistic, spatialVolume } from './arrows.js';
-import { updateCamera, startHeadshotReplay, updateKillCamReplay, updateSunlight, addShake } from './camera.js';
+import { updateCamera, getCameraTarget, startHeadshotReplay, updateKillCamReplay, updateSunlight, addShake } from './camera.js';
 import { hudCanvas, hudCtx, hudTexture, hudState, updateHearts, flashPortrait, setHudDate, updateCozyHud, updateHUD, updateSoundLabels, showToast, showTutorialTip, hideTutorialTip, vignetteFlash, hitmarker, drawHud } from './hud.js';
 import { toggleMap } from './map.js';
 import { initInput, pollGamepad, requestLock, canGrabGlider, ladderAction } from './input.js';
 import { Player, tryShove } from './player.js';
 import { Archer, enemyVisionRange, enemyVisionStatus, updateVisionDebug } from './enemy.js';
 import { renderer, scene, camera, psTarget, postMaterial, renderPS1 } from './render-ps1.js';
-import { supportHeightAt, deckRimAt, activeHelixAt, colliderActiveAtY } from './collision.js';
+import { supportHeightAt, deckRimAt, activeHelixAt, colliderActiveAtY, firstSolidHitInfo, pushOutOfSolids } from './collision.js';
 import { initPs1Fx, setPs1FxScale } from './ps1-fx.js';
 import { createValeLevelRuntime, getActiveLevel, setActiveLevel } from './levels/level-runtime.js';
 import { createLevelManager } from './levels/level-manager.js';
@@ -640,20 +639,35 @@ function startGameApp() {
     setLevel: (level) => setActiveLevel(level),
     visionStatus: (index) => enemyVisionStatus(enemies[index]),
     arrowStates: () => arrows.map((a) => ({ owner: a.owner, x: +a.mesh.position.x.toFixed(2), y: +a.mesh.position.y.toFixed(2), z: +a.mesh.position.z.toFixed(2), vx: +a.vel.x.toFixed(1), vy: +a.vel.y.toFixed(1), vz: +a.vel.z.toFixed(1), stuck: a.stuck })),
-    aimAtPoint: (x, y, z) => {
-      const target = new THREE.Vector3();
+    solidHitInfo: (ax, ay, az, bx, by, bz, includeSurfaces = true) => {
+      const hit = firstSolidHitInfo(new THREE.Vector3(ax, ay, az), new THREE.Vector3(bx, by, bz), includeSurfaces);
+      return hit ? { t: hit.t, point: { x: hit.point.x, y: hit.point.y, z: hit.point.z }, blocker: hit.blocker } : null;
+    },
+    pushOut: (x, y, z, radius) => {
+      const p = { x, y, z };
+      pushOutOfSolids(p, radius, p.y);
+      return { x: p.x, y: p.y, z: p.z };
+    },
+    cameraInfo: () => {
       const dir = new THREE.Vector3();
-      const camPos = new THREE.Vector3();
-      for (let i = 0; i < 10; i++) {
-        const right = new THREE.Vector3(-Math.cos(cameraState.camYaw), 0, Math.sin(cameraState.camYaw));
-        target.set(player.pos.x, player.pos.y + 1.55, player.pos.z).addScaledVector(right, CAM_SHOULDER);
-        const cp = Math.cos(cameraState.camPitch);
-        const sp = Math.sin(cameraState.camPitch);
-        dir.set(Math.sin(cameraState.camYaw) * cp, -sp, Math.cos(cameraState.camYaw) * cp);
-        camPos.copy(target).sub(dir.clone().multiplyScalar(cameraState.camDist));
-        const dx = x - camPos.x;
-        const dy = y - camPos.y;
-        const dz = z - camPos.z;
+      shared.camera.getWorldDirection(dir);
+      const target = getCameraTarget(new THREE.Vector3());
+      return {
+        pos: [shared.camera.position.x, shared.camera.position.y, shared.camera.position.z],
+        dir: [dir.x, dir.y, dir.z],
+        target: [target.x, target.y, target.z],
+        yaw: cameraState.camYaw, pitch: cameraState.camPitch, dist: cameraState.camDist,
+      };
+    },
+    aimAtPoint: (x, y, z) => {
+      // A câmera olha para o pivô (jogador + ombro adaptativo); para acertar
+      // um ponto basta apontar a linha câmera→pivô na direção dele.
+      const target = new THREE.Vector3();
+      for (let i = 0; i < 12; i++) {
+        getCameraTarget(target);
+        const dx = x - target.x;
+        const dy = y - target.y;
+        const dz = z - target.z;
         cameraState.camYaw = Math.atan2(dx, dz);
         cameraState.camPitch = Math.asin(clamp(-dy / (Math.hypot(dx, dz) || 1), -1, 1));
       }
