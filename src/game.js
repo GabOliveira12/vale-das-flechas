@@ -20,13 +20,13 @@ import {
   angleDelta,
 } from './config.js';
 import { createWorld } from './world.js';
-import { createVerticalWorld, highestSurfaceAt } from './vertical.js';
+import { createVerticalWorld, highestSurfaceAt, surfaceYAt } from './vertical.js';
 import { createArcher, animateArcher, setNockedVisible, flashCharacter, setArcherTemplate, setEnemyTemplate } from './character.js';
 import { AudioEngine } from './audio.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 const FORWARD = new THREE.Vector3(0, 0, 1);
-const DETECT_RANGE = 30;
+const DETECT_RANGE = 15;
 const VISION_HALF_ANGLE = Math.PI / 3;
 const VISION_CROUCH_FACTOR = 0.55;
 const VISION_NEAR = 2.2;
@@ -191,6 +191,43 @@ function supportHeightAt(x, z, maxY) {
   return best;
 }
 
+// Se o jogador está em um deck com guarda-corpo registrado, devolve a
+// superfície e os vãos; usado para o rail invisível das bordas.
+function deckRimAt(x, z, ground) {
+  for (const s of verticalWorld.surfaces) {
+    if (s.kind !== 'circle' || !s.rimGaps) continue;
+    if (Math.abs(s.y - ground) > 0.02) continue;
+    const dx = x - s.x, dz = z - s.z;
+    const r = Math.hypot(dx, dz);
+    if (r > s.r + 0.25) continue;
+    const a = Math.atan2(dz, dx);
+    for (const g of s.rimGaps) {
+      const d = Math.abs(((a - g + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI);
+      if (d < (s.rimGapHalf || 0.28)) return null; // vão de passagem
+    }
+    return s;
+  }
+  return null;
+}
+
+// Devolve a hélice em que o jogador está pisando (se o piso escolhido veio
+// de um degrau, e não de um deck/ponte de mesma altura). Serve para o trilho
+// invisível que impede cair para fora da escada ao subir.
+function activeHelixAt(x, z, maxY, ground) {
+  for (const s of verticalWorld.surfaces) {
+    if (s.kind === 'helix') continue;
+    const y = surfaceYAt(s, x, z, maxY);
+    if (y !== null && Math.abs(y - ground) < 0.02) return null;
+  }
+  let best = -Infinity, bs = null;
+  for (const s of verticalWorld.surfaces) {
+    if (s.kind !== 'helix') continue;
+    const y = surfaceYAt(s, x, z, maxY);
+    if (y !== null && y > best) { best = y; bs = s; }
+  }
+  return bs && Math.abs(best - ground) < 0.02 ? bs : null;
+}
+
 // Colisores antigos são objetos do chão; os novos (paredes de casas, postes,
 // troncos) trazem y0/y1. Assim um deck a 30 m não esbarra em uma árvore do
 // térreo, e uma casa suspensa não vira parede invisível lá embaixo.
@@ -246,6 +283,9 @@ const gamepad = {
   swallowA: false,
   prev: {},
 };
+// Só aceita analógico de controle depois de um botão dele. Um Pro Controller
+// conectado "parado" (com drift) não pode mais empurrar o jogador sozinho.
+let lastInput = 'keyboard';
 
 // Entidades.
 const enemies = [];
@@ -779,6 +819,31 @@ class Player {
         this.landTimer = 0;
       } else {
         this.pos.y = ground;
+        // Trilho invisível da escada em hélice: se o jogador está sobre
+        // um degrau, o raio fica dentro da faixa dos degraus. Pode pular
+        // para sair (no ar o trilho não atua).
+        const hs = activeHelixAt(this.pos.x, this.pos.z, this.pos.y + STEP_UP_HEIGHT, this.pos.y);
+        if (hs) {
+          const hx = this.pos.x - hs.x, hz = this.pos.z - hs.z;
+          const hr = Math.hypot(hx, hz) || 0.001;
+          const nr = clamp(hr, hs.r - hs.halfWidth + 0.1, hs.r + hs.halfWidth - 0.1);
+          if (nr !== hr) {
+            this.pos.x = hs.x + (hx / hr) * nr;
+            this.pos.z = hs.z + (hz / hr) * nr;
+          }
+        }
+        // Guarda-corpo dos decks (exceto nos vãos de escada/pontes): não
+        // dá para atravessar a borda andando; para sair, pule ou use um vão.
+        const deck = deckRimAt(this.pos.x, this.pos.z, this.pos.y);
+        if (deck) {
+          const dx = this.pos.x - deck.x, dz = this.pos.z - deck.z;
+          const rr = Math.hypot(dx, dz) || 0.001;
+          const maxR = deck.r - 0.14;
+          if (rr > maxR) {
+            this.pos.x = deck.x + (dx / rr) * maxR;
+            this.pos.z = deck.z + (dz / rr) * maxR;
+          }
+        }
       }
     }
 
@@ -1454,7 +1519,7 @@ class Archer {
             moveZ = dx / (horiz || 1) * this.strafeDir;
             speed = 1.6;
           }
-          if (this.cooldown <= 0 && horiz < 38 && !player.dead) {
+          if (this.cooldown <= 0 && horiz < 19 && !player.dead) {
             this.drawing = true;
             this.draw = 0;
             this.drawDuration = clamp(1.45 - horiz * 0.008, 1.0, 1.5) / this.aggression;
@@ -1851,7 +1916,7 @@ const HUD_ARROW_BMP = [
 ];
 
 const HUD_TIP_TEXT = 'Segure o botão direito para prender a respiração e carregar a flecha. Solte para atirar — se prender demais, você desmaia!';
-const HUD_CONTROLS_TEXT = 'WASD mover · Mouse mirar · Segure dir. p/ armar · Solte p/ atirar · Clique esq. empurra · Shift dash · Espaço pular · E planar no topo';
+const HUD_CONTROLS_TEXT = 'WASD mover · Mouse mirar · Segure dir. p/ armar · Solte p/ atirar · Clique esq. empurra · Shift dash · Espaço pular · E planador no topo / escadinhas';
 
 const hudState = {
   visible: false,
@@ -2761,8 +2826,10 @@ function buildMinimapPaper() {
 }
 
 function drawHudGliderPrompt(ctx, w, h, now) {
-  if (!canGrabGlider()) return;
-  const text = 'E  PEGAR O PLANADOR';
+  const glider = canGrabGlider();
+  const ladder = glider ? null : ladderAction();
+  if (!glider && !ladder) return;
+  const text = glider ? 'E  PEGAR O PLANADOR' : (ladder.up ? 'E  SUBIR A ESCADINHA' : 'E  DESCER A ESCADINHA');
   ctx.font = "700 5px Silkscreen";
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
@@ -3256,7 +3323,7 @@ function overlayMarkup(kind) {
             <p><b>Soltar direito</b> atira a flecha</p>
             <p><b>Botão esquerdo</b> empurra</p>
             <p><b>Shift</b> dash · <b>Espaço</b> pula</p>
-            <p><b>E</b> pega o planador no topo da árvore central</p>
+            <p><b>E</b> pega o planador no topo da árvore central / sobe escadinhas</p>
             <p><b>Esc</b> pausa · <b>R</b> reinicia · <b>M</b> som</p>
             <p><b>Tab</b> mapa · <b>C</b> furtivo</p>
           </div>
@@ -3447,6 +3514,7 @@ function updateDiscovery() {
 
 // ---- Entrada -------------------------------------------------------------
 function onKeyDown(e) {
+  lastInput = 'keyboard';
   audio.init();
   if (e.code === 'Space') e.preventDefault();
   if (e.code === 'Tab') {
@@ -3471,7 +3539,7 @@ function onKeyDown(e) {
     player.dash();
   }
   if (e.code === 'KeyE' && state.mode === 'playing' && !e.repeat) {
-    tryGrabGlider();
+    if (!tryGrabGlider()) tryUseLadder();
   }
   if (e.code === 'KeyM') {
     audio.init();
@@ -3489,6 +3557,7 @@ function onKeyUp(e) {
 
 function onMouseMove(e) {
   if (document.pointerLockElement === canvas && state.mode === 'playing') {
+    if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) lastInput = 'keyboard';
     camYaw -= e.movementX * 0.0022;
     camPitch += e.movementY * 0.0020;
     camPitch = clamp(camPitch, -1.55, 1.55);
@@ -3504,7 +3573,35 @@ function canGrabGlider() {
 }
 
 function tryGrabGlider() {
-  if (canGrabGlider()) player.startGlide();
+  if (canGrabGlider()) { player.startGlide(); return true; }
+  return false;
+}
+
+function ladderAction() {
+  if (!player || player.dead || player.fainted || player.gliding) return null;
+  for (const l of verticalWorld.ladders) {
+    const dBase = Math.hypot(player.pos.x - l.ax, player.pos.z - l.az);
+    if (Math.abs(player.pos.y - l.ay) < 1.0 && dBase < 1.1) return { l, up: true };
+    const dTop = Math.hypot(player.pos.x - l.bx, player.pos.z - l.bz);
+    if (Math.abs(player.pos.y - l.by) < 1.0 && dTop < 1.1) return { l, up: false };
+  }
+  return null;
+}
+
+function tryUseLadder() {
+  const act = ladderAction();
+  if (!act) return false;
+  const l = act.l;
+  if (act.up) player.pos.set(l.bx, l.by, l.bz);
+  else player.pos.set(l.ax, l.ay, l.az);
+  player.grounded = true;
+  player.velY = 0;
+  player.charging = false;
+  player.charge = 0;
+  player.holdTime = 0;
+  player.landTimer = 0;
+  audio.jump();
+  return true;
 }
 
 function beginCharge() {
@@ -3531,6 +3628,7 @@ function endCharge() {
 }
 
 function onMouseDown(e) {
+  lastInput = 'keyboard';
   if (state.mode !== 'playing' || state.endTimer > 0 || player.dead || player.fainted || player.gliding) return;
   if (e.button === 0) tryShove();
   if (e.button === 2) beginCharge();
@@ -3611,6 +3709,14 @@ function pollGamepad() {
   };
   const prev = gamepad.prev;
   const edge = (k) => cur[k] && !prev[k];
+  const anyPadEdge = ['a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'start', 'back', 'up', 'down'].some((k) => edge(k));
+  if (anyPadEdge) lastInput = 'gamepad';
+  if (lastInput !== 'gamepad') {
+    gamepad.moveX = 0; gamepad.moveY = 0; gamepad.lookX = 0; gamepad.lookY = 0;
+    gamepad.jumpHeld = false; gamepad.crouchHeld = false;
+    gamepad.prev = cur;
+    return;
+  }
 
   if (state.mode === 'playing') {
     if (!cur.a) gamepad.swallowA = false;
@@ -3759,6 +3865,7 @@ function init() {
   setHudDate();
 
   canvas.addEventListener('mousedown', onMouseDown);
+  window.addEventListener('pointerdown', () => { lastInput = 'keyboard'; }, true);
   window.addEventListener('mouseup', onMouseUp);
   window.addEventListener('mousemove', onMouseMove);
   canvas.addEventListener('contextmenu', onContextMenu);
@@ -3872,6 +3979,7 @@ function startGameApp() {
   player,
   enemies,
   vertical: verticalWorld,
+  world,
   };
 }
 

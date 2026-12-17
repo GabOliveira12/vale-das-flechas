@@ -22,7 +22,7 @@ Um jogo 3D de teste, em terceira pessoa e mundo aberto simples, com visual low-p
 | Empurrar | Clique esquerdo |
 | Dash / rolamento (0,95 s de recarga) | `Shift` |
 | Pular | `Espaço` |
-| Pegar o planador (no topo da árvore central) | `E` |
+| Planador (topo central) / escadinhas das guaritas | `E` |
 | Planar: direção / velocidade | Mouse ou `A` `D` / `W` `S` |
 | Pausar | `Esc` |
 | Reiniciar | `R` |
@@ -64,7 +64,7 @@ A HUD de jogo (calendário/relógio, retrato, corações, contador de arqueiros,
 
 ## Furtividade, cabeça e killcam
 
-- Cada arqueiro enxerga num **cone frontal de 120° e até 30 m**, bloqueado por troncos/rochas/ruínas e pelo relevo. Ficar **agachado** (`C`) reduz o alcance de detecção para ~55% e deixa o status **Furtivo**; os cones de visão ficam visíveis no chão enquanto você está furtivo e sempre no mapa (`Tab`).
+- Cada arqueiro enxerga num **cone frontal de 120° e até 15 m**, bloqueado por troncos/rochas/ruínas e pelo relevo. Ficar **agachado** (`C`) reduz o alcance de detecção para ~55% e deixa o status **Furtivo**; os cones de visão ficam visíveis no chão enquanto você está furtivo e sempre no mapa (`Tab`).
 - O mapa mostra trilhas, água, os seis locais numerados, sua posição/orientação, os arqueiros e seus cones. `Tab` abre e fecha; o jogo fica congelado enquanto o mapa está aberto.
 - O **minimapa de papel** no canto inferior direito mostra a mesma região, sua seta, os arqueiros, os seis locais e os **cones de visão com o alcance real** (que encolhem quando você agacha). A borda fica vermelha quando você é visto.
 - Tiro na **cabeça do inimigo** dobra o dano (100 em vez de 50 — mata de um tiro). Flecha inimiga na **cabeça do jogador** tira **2 corações**.
@@ -84,12 +84,14 @@ Objetivo: derrotar os **21 arqueiros** espalhados pelo vale e pela árvore do Co
 ## Vale vertical — árvores gigantes, casas e o Comando
 
 - O vale ganhou **cinco árvores gigantes**. A **Árvore do Comando** fica no centro `(0,0)`, tem o tronco mais grosso e a maior copa, e sobe por **cinco voltas de escada em hélice** até o deck de 49 m (copa perto de 66 m). Quatro árvores satélite — leste `(22,-6)`, noroeste `(-34,-24)`, sudeste `(30,31)` e sudoeste `(-27,26)` — têm três voltas cada e também são escaláveis do chão ao topo.
-- As escadas são **degraus de madeira instanciados** com corrimão em tubo; cada volta tem um deck circular com vigas, postes, corrimãos com vãos de passagem e bandeiras. Há **mirantes** com bancos e lanternas, escadinhas de serviço nas guaritas, uma **ponte suspensa** entre o 3º deck do Comando e o topo da árvore leste, e um **posto de comando** no topo com telhado, mesa de guerra, mapa e baús.
+- As escadas são **degraus de madeira instanciados** com corrimão em tubo e um trilho invisível nas bordas que impede cair para fora ao subir (dá para pular para sair); cada volta tem um deck circular com vigas, postes, corrimãos com vãos de passagem e bandeiras. Há **mirantes** com bancos e lanternas, escadinhas de serviço funcionais nas guaritas (`E` para subir/descer, com piso próprio), uma **ponte suspensa** entre o 3º deck do Comando e o topo da árvore leste, e um **posto de comando** no topo com telhado, mesa de guerra, mapa e baús.
 - A **física tem pisos reais**: terreno, decks circulares, escadas em hélice (em degraus), pontes, pisos de cabana e mirantes. O jogador pode subir, pular, andar por cima e cair de verdade quando sai da borda.
 - **21 arqueiros** guardam o mapa: os 6 do chão, 8 nas árvores satélite, 6 no Comando e 1 numa cabana ocupada. Os guardas de copa ficam ancorados em seus decks, miram para fora e ficam mais agressivos nos andares superiores (desenham e atiram mais rápido).
 - Seis **cabanas com interior de verdade**: quatro no chão e duas suspensas nas árvores noroeste e sudeste (ligadas a mirantes por passarelas). Têm cama, mesa, banco, baú, prateleira, tapete, janela acesa, lanterna e colisão nas paredes com vão de porta. Três estão ocupadas por arqueiros.
 - Em cada cabana há um **monte de flechas** (4 por monte, 24 no total) para incentivar a exploração. O monte some ao ser pego e volta ao reiniciar a partida.
 - No topo do Comando fica o **planador**: `E` para pegar, mouse/A/D para virar, W/S para acelerar ou frear. Ele desce devagar (é possível atravessar o vale), não deixa atirar enquanto está no ar e pousa sozinho ao encostar no chão, em um deck ou numa casa. É uma oportunidade por partida.
+
+- O analógico do controle só passa a valer depois que **um botão do controle é usado** (e o teclado/mouse retomam na hora). Isso evita que um Pro Controller parado, com drift, empurre o personagem sozinho — o que atrapalhava a subida nas escadas e as transições de animação.
 
 ## Munição de flechas
 

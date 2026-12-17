@@ -144,6 +144,7 @@ export function createVerticalWorld(scene, world) {
   const houses = [];
   const trees = [];
   const lookouts = [];
+  const ladders = [];
   const flickerLights = [];
 
   const MAT = makeMaterials();
@@ -193,15 +194,15 @@ export function createVerticalWorld(scene, world) {
   // central = Árvore do Comando (o topo tem o deque do planador).
   // As outras quatro são árvores-gigantes escaláveis, com dois decks cada.
   const TREE_SPECS = [
-    { id: 'central', x: 0, z: 0, command: true, baseR: 4.35, topR: 1.25, stairR: 6.15, halfWidth: 0.78, turns: 5, deckR: 7.15, clearR: 7.8,
+    { id: 'central', x: 0, z: 0, command: true, baseR: 4.35, topR: 1.25, stairR: 6.15, halfWidth: 0.88, turns: 5, deckR: 7.15, clearR: 7.8,
       leaf: 1.0, canopyR: 15.5, trunkExtra: 12 },
-    { id: 'east', x: 22, z: -6, baseR: 2.85, topR: 0.8, stairR: 4.55, halfWidth: 0.7, turns: 3, deckR: 5.65, clearR: 6.4,
+    { id: 'east', x: 22, z: -6, baseR: 2.85, topR: 0.8, stairR: 4.55, halfWidth: 0.8, turns: 3, deckR: 5.65, clearR: 6.4,
       leaf: 0.66, canopyR: 10.5, trunkExtra: 8 },
-    { id: 'nw', x: -34, z: -24, baseR: 2.85, topR: 0.8, stairR: 4.55, halfWidth: 0.7, turns: 3, deckR: 5.65, clearR: 6.4,
+    { id: 'nw', x: -34, z: -24, baseR: 2.85, topR: 0.8, stairR: 4.55, halfWidth: 0.8, turns: 3, deckR: 5.65, clearR: 6.4,
       leaf: 0.64, canopyR: 10.2, trunkExtra: 8 },
-    { id: 'se', x: 30, z: 31, baseR: 2.85, topR: 0.8, stairR: 4.55, halfWidth: 0.7, turns: 3, deckR: 5.65, clearR: 6.4,
+    { id: 'se', x: 30, z: 31, baseR: 2.85, topR: 0.8, stairR: 4.55, halfWidth: 0.8, turns: 3, deckR: 5.65, clearR: 6.4,
       leaf: 0.64, canopyR: 10.2, trunkExtra: 8 },
-    { id: 'sw', x: -27, z: 26, baseR: 2.85, topR: 0.8, stairR: 4.55, halfWidth: 0.7, turns: 3, deckR: 5.65, clearR: 6.4,
+    { id: 'sw', x: -27, z: 26, baseR: 2.85, topR: 0.8, stairR: 4.55, halfWidth: 0.8, turns: 3, deckR: 5.65, clearR: 6.4,
       leaf: 0.62, canopyR: 10.0, trunkExtra: 8 },
   ];
 
@@ -218,6 +219,9 @@ export function createVerticalWorld(scene, world) {
     s.trunkTop = s.topY + s.trunkExtra;
     s.gaps = Array.from({ length: s.turns + 1 }, () => []);
     for (let k = 0; k <= s.turns; k++) s.gaps[k].push(s.a0);
+    // Vãos do rail invisível: NÃO inclui o vão visual da escada (a escada sobe
+    // por dentro da borda, em um degrau mais alto). Só pontes e mirantes.
+    s.rimGaps = Array.from({ length: s.turns + 1 }, () => []);
   }
 
   const byId = Object.fromEntries(TREE_SPECS.map((s) => [s.id, s]));
@@ -229,6 +233,8 @@ export function createVerticalWorld(scene, world) {
   const bridgeCD = Math.atan2(east.z - central.z, east.x - central.x);
   central.gaps[3].push(bridgeCD);
   east.gaps[3].push(Math.atan2(central.z - east.z, central.x - east.x));
+  central.rimGaps[3].push(bridgeCD);
+  east.rimGaps[3].push(Math.atan2(central.z - east.z, central.x - east.x));
 
   // Pequenos mirantes/deques externos. O do topo central é a rampa do planador.
   lookouts.push({ tree: 'central', level: 2, angle: central.a0 + Math.PI - 0.8, radius: 2.1, label: 'mirante' });
@@ -242,6 +248,7 @@ export function createVerticalWorld(scene, world) {
   lookouts.push({ tree: 'nw', level: 3, angle: byId.nw.a0 - Math.PI * 0.42, radius: 2.05, label: 'treehouseSite' });
   lookouts.push({ tree: 'se', level: 3, angle: byId.se.a0 - Math.PI * 0.42, radius: 2.05, label: 'treehouseSite' });
   for (const l of lookouts) byId[l.tree].gaps[l.level].push(l.angle);
+  for (const l of lookouts) byId[l.tree].rimGaps[l.level].push(l.angle);
 
   // Escadinha de serviço (visual) — trilhos e degraus até a plataforma.
   function addLadder(parent, a, b, width = 0.46) {
@@ -422,8 +429,11 @@ export function createVerticalWorld(scene, world) {
       kind: 'helix', x: s.x, z: s.z, r: s.stairR, halfWidth: s.halfWidth + 0.08,
       a0: s.a0, dir: 1, stepsPerTurn: STEPS_PER_TURN, stepRise: STEP_RISE, turns: s.turns, y0: s.y0,
     });
-    // Superfícies dos decks.
-    for (const y of s.deckYs) surfaceList.push({ kind: 'circle', x: s.x, z: s.z, r: s.deckR, y });
+    // Superfícies dos decks. rimGaps: ângulos com vão no guarda-corpo
+    // (escada, pontes, mirantes) — nesses vãos o rail invisível abre.
+    for (let k = 0; k < s.deckYs.length; k++) {
+      surfaceList.push({ kind: 'circle', x: s.x, z: s.z, r: s.deckR, y: s.deckYs[k], rimGaps: s.rimGaps[k + 1].slice(), rimGapHalf: 0.28 });
+    }
 
     const tree = { ...s, topY: s.topY, a0: s.a0, y0: s.y0, deckYs: s.deckYs };
     trees.push(tree);
@@ -465,10 +475,12 @@ export function createVerticalWorld(scene, world) {
       // flechas e escudo (defesas)
       put(scene, new THREE.BoxGeometry(0.8, 0.08, 0.08), MAT.iron, bx + 0.6, y + 2.55, bz, 0, 0.5, 0.5);
       put(scene, new THREE.CylinderGeometry(0.25, 0.25, 0.08, 8), MAT.clothDark, bx - 0.5, y + 2.55, bz, Math.PI / 2, 0, 0.2);
-      // escadinha de serviço até a guarita
-      addLadder(scene,
-        new THREE.Vector3(bx - Math.cos(ang) * 1.06, y, bz - Math.sin(ang) * 1.06),
-        new THREE.Vector3(bx - Math.cos(ang) * 0.96, y + 2.28, bz - Math.sin(ang) * 0.96), 0.42);
+      // escadinha de serviço até a guarita (funcional com E)
+      const la = new THREE.Vector3(bx - Math.cos(ang) * 1.06, y, bz - Math.sin(ang) * 1.06);
+      const lb = new THREE.Vector3(bx - Math.cos(ang) * 0.96, y + 2.28, bz - Math.sin(ang) * 0.96);
+      addLadder(scene, la, lb, 0.42);
+      surfaceList.push({ kind: 'circle', x: bx, z: bz, r: 1.05, y: y + 2.34 });
+      ladders.push({ ax: la.x, az: la.z, ay: y, bx: lb.x, bz: lb.z, by: y + 2.34 });
     }
 
     // Cerca/palisada em trechos dos decks (sem colisão, só leitura visual).
@@ -958,6 +970,7 @@ export function createVerticalWorld(scene, world) {
     houses,
     trees,
     lookouts,
+    ladders,
     glider,
     reset: resetForNewRun,
     update(dt, time) { updateWorld(dt, time); },

@@ -36076,6 +36076,7 @@ void main() {
     const houses = [];
     const trees = [];
     const lookouts = [];
+    const ladders = [];
     const flickerLights = [];
     const MAT = makeMaterials();
     const stepMats = [];
@@ -36123,7 +36124,7 @@ void main() {
         baseR: 4.35,
         topR: 1.25,
         stairR: 6.15,
-        halfWidth: 0.78,
+        halfWidth: 0.88,
         turns: 5,
         deckR: 7.15,
         clearR: 7.8,
@@ -36138,7 +36139,7 @@ void main() {
         baseR: 2.85,
         topR: 0.8,
         stairR: 4.55,
-        halfWidth: 0.7,
+        halfWidth: 0.8,
         turns: 3,
         deckR: 5.65,
         clearR: 6.4,
@@ -36153,7 +36154,7 @@ void main() {
         baseR: 2.85,
         topR: 0.8,
         stairR: 4.55,
-        halfWidth: 0.7,
+        halfWidth: 0.8,
         turns: 3,
         deckR: 5.65,
         clearR: 6.4,
@@ -36168,7 +36169,7 @@ void main() {
         baseR: 2.85,
         topR: 0.8,
         stairR: 4.55,
-        halfWidth: 0.7,
+        halfWidth: 0.8,
         turns: 3,
         deckR: 5.65,
         clearR: 6.4,
@@ -36183,7 +36184,7 @@ void main() {
         baseR: 2.85,
         topR: 0.8,
         stairR: 4.55,
-        halfWidth: 0.7,
+        halfWidth: 0.8,
         turns: 3,
         deckR: 5.65,
         clearR: 6.4,
@@ -36204,6 +36205,7 @@ void main() {
       s.trunkTop = s.topY + s.trunkExtra;
       s.gaps = Array.from({ length: s.turns + 1 }, () => []);
       for (let k = 0; k <= s.turns; k++) s.gaps[k].push(s.a0);
+      s.rimGaps = Array.from({ length: s.turns + 1 }, () => []);
     }
     const byId = Object.fromEntries(TREE_SPECS.map((s) => [s.id, s]));
     const central = byId.central;
@@ -36211,6 +36213,8 @@ void main() {
     const bridgeCD = Math.atan2(east.z - central.z, east.x - central.x);
     central.gaps[3].push(bridgeCD);
     east.gaps[3].push(Math.atan2(central.z - east.z, central.x - east.x));
+    central.rimGaps[3].push(bridgeCD);
+    east.rimGaps[3].push(Math.atan2(central.z - east.z, central.x - east.x));
     lookouts.push({ tree: "central", level: 2, angle: central.a0 + Math.PI - 0.8, radius: 2.1, label: "mirante" });
     lookouts.push({ tree: "central", level: 4, angle: central.a0 + Math.PI * 0.55, radius: 2, label: "mirante" });
     lookouts.push({ tree: "central", level: 5, angle: central.a0 - 0.95, radius: 2.6, label: "glider" });
@@ -36221,6 +36225,7 @@ void main() {
     lookouts.push({ tree: "nw", level: 3, angle: byId.nw.a0 - Math.PI * 0.42, radius: 2.05, label: "treehouseSite" });
     lookouts.push({ tree: "se", level: 3, angle: byId.se.a0 - Math.PI * 0.42, radius: 2.05, label: "treehouseSite" });
     for (const l of lookouts) byId[l.tree].gaps[l.level].push(l.angle);
+    for (const l of lookouts) byId[l.tree].rimGaps[l.level].push(l.angle);
     function addLadder(parent, a, b, width = 0.46) {
       const d = b.clone().sub(a);
       const len = d.length();
@@ -36420,7 +36425,9 @@ void main() {
         turns: s.turns,
         y0: s.y0
       });
-      for (const y of s.deckYs) surfaceList.push({ kind: "circle", x: s.x, z: s.z, r: s.deckR, y });
+      for (let k = 0; k < s.deckYs.length; k++) {
+        surfaceList.push({ kind: "circle", x: s.x, z: s.z, r: s.deckR, y: s.deckYs[k], rimGaps: s.rimGaps[k + 1].slice(), rimGapHalf: 0.28 });
+      }
       const tree = { ...s, topY: s.topY, a0: s.a0, y0: s.y0, deckYs: s.deckYs };
       trees.push(tree);
       return tree;
@@ -36452,12 +36459,11 @@ void main() {
         put(scene2, new ConeGeometry(1.55, 1.05, 4), MAT.roof, bx, y + 3.15, bz, 0, Math.PI / 4 - ang, 0);
         put(scene2, new BoxGeometry(0.8, 0.08, 0.08), MAT.iron, bx + 0.6, y + 2.55, bz, 0, 0.5, 0.5);
         put(scene2, new CylinderGeometry(0.25, 0.25, 0.08, 8), MAT.clothDark, bx - 0.5, y + 2.55, bz, Math.PI / 2, 0, 0.2);
-        addLadder(
-          scene2,
-          new Vector3(bx - Math.cos(ang) * 1.06, y, bz - Math.sin(ang) * 1.06),
-          new Vector3(bx - Math.cos(ang) * 0.96, y + 2.28, bz - Math.sin(ang) * 0.96),
-          0.42
-        );
+        const la = new Vector3(bx - Math.cos(ang) * 1.06, y, bz - Math.sin(ang) * 1.06);
+        const lb = new Vector3(bx - Math.cos(ang) * 0.96, y + 2.28, bz - Math.sin(ang) * 0.96);
+        addLadder(scene2, la, lb, 0.42);
+        surfaceList.push({ kind: "circle", x: bx, z: bz, r: 1.05, y: y + 2.34 });
+        ladders.push({ ax: la.x, az: la.z, ay: y, bx: lb.x, bz: lb.z, by: y + 2.34 });
       }
       for (const k of [2, 4]) {
         const y = s.deckYs[k - 1];
@@ -36934,6 +36940,7 @@ void main() {
       houses,
       trees,
       lookouts,
+      ladders,
       glider,
       reset: resetForNewRun,
       update(dt, time) {
@@ -37530,9 +37537,6 @@ void main() {
     next.play();
     if (prev && prev !== next) {
       next.crossFadeFrom(prev, fade, false);
-      setTimeout(() => {
-        if (rig.anim.action !== prev && prev.isRunning()) prev.stop();
-      }, Math.ceil(fade * 1e3) + 30);
     }
     rig.anim.state = name;
     rig.anim.action = next;
@@ -37619,7 +37623,12 @@ void main() {
       fade = 0.18;
     }
     startGlbAnim(rig, name, timeScale, once, fade);
-    if (rig.mixer) rig.mixer.update(dt);
+    if (rig.mixer) {
+      rig.mixer.update(dt);
+      for (const a of rig.mixer._actions) {
+        if (a !== rig.anim.action && a.isRunning() && a.getEffectiveWeight() < 5e-4) a.stop();
+      }
+    }
     if (rig.handR) {
       rig.handR.getWorldPosition(_aimTempVec);
       rig.root.worldToLocal(_aimTempVec);
@@ -40625,7 +40634,7 @@ void main() {
 
   // src/game.js
   var FORWARD = new Vector3(0, 0, 1);
-  var DETECT_RANGE = 30;
+  var DETECT_RANGE = 15;
   var VISION_HALF_ANGLE = Math.PI / 3;
   var VISION_CROUCH_FACTOR = 0.55;
   var VISION_NEAR = 2.2;
@@ -40782,6 +40791,39 @@ void main() {
     if (sy > best) best = sy;
     return best;
   }
+  function deckRimAt(x, z, ground) {
+    for (const s of verticalWorld.surfaces) {
+      if (s.kind !== "circle" || !s.rimGaps) continue;
+      if (Math.abs(s.y - ground) > 0.02) continue;
+      const dx = x - s.x, dz = z - s.z;
+      const r = Math.hypot(dx, dz);
+      if (r > s.r + 0.25) continue;
+      const a = Math.atan2(dz, dx);
+      for (const g of s.rimGaps) {
+        const d = Math.abs(((a - g + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI);
+        if (d < (s.rimGapHalf || 0.28)) return null;
+      }
+      return s;
+    }
+    return null;
+  }
+  function activeHelixAt(x, z, maxY, ground) {
+    for (const s of verticalWorld.surfaces) {
+      if (s.kind === "helix") continue;
+      const y = surfaceYAt(s, x, z, maxY);
+      if (y !== null && Math.abs(y - ground) < 0.02) return null;
+    }
+    let best = -Infinity, bs = null;
+    for (const s of verticalWorld.surfaces) {
+      if (s.kind !== "helix") continue;
+      const y = surfaceYAt(s, x, z, maxY);
+      if (y !== null && y > best) {
+        best = y;
+        bs = s;
+      }
+    }
+    return bs && Math.abs(best - ground) < 0.02 ? bs : null;
+  }
   function colliderActiveAtY(c, y) {
     if (c.y0 === void 0 || c.y1 === void 0) {
       const g = terrainHeight(c.x, c.z);
@@ -40826,6 +40868,7 @@ void main() {
     swallowA: false,
     prev: {}
   };
+  var lastInput = "keyboard";
   var enemies = [];
   var player = null;
   var arrows = [];
@@ -41323,6 +41366,26 @@ void main() {
           this.landTimer = 0;
         } else {
           this.pos.y = ground;
+          const hs = activeHelixAt(this.pos.x, this.pos.z, this.pos.y + STEP_UP_HEIGHT, this.pos.y);
+          if (hs) {
+            const hx = this.pos.x - hs.x, hz = this.pos.z - hs.z;
+            const hr = Math.hypot(hx, hz) || 1e-3;
+            const nr = clamp2(hr, hs.r - hs.halfWidth + 0.1, hs.r + hs.halfWidth - 0.1);
+            if (nr !== hr) {
+              this.pos.x = hs.x + hx / hr * nr;
+              this.pos.z = hs.z + hz / hr * nr;
+            }
+          }
+          const deck = deckRimAt(this.pos.x, this.pos.z, this.pos.y);
+          if (deck) {
+            const dx = this.pos.x - deck.x, dz = this.pos.z - deck.z;
+            const rr = Math.hypot(dx, dz) || 1e-3;
+            const maxR = deck.r - 0.14;
+            if (rr > maxR) {
+              this.pos.x = deck.x + dx / rr * maxR;
+              this.pos.z = deck.z + dz / rr * maxR;
+            }
+          }
         }
       }
       if (this.dashTimer > 0) this.yaw = dampAngle(this.yaw, Math.atan2(this.dashVel.x, this.dashVel.y), 20, dt);
@@ -41944,7 +42007,7 @@ void main() {
               moveZ = dx / (horiz || 1) * this.strafeDir;
               speed = 1.6;
             }
-            if (this.cooldown <= 0 && horiz < 38 && !player.dead) {
+            if (this.cooldown <= 0 && horiz < 19 && !player.dead) {
               this.drawing = true;
               this.draw = 0;
               this.drawDuration = clamp2(1.45 - horiz * 8e-3, 1, 1.5) / this.aggression;
@@ -43130,8 +43193,10 @@ void main() {
     return c;
   }
   function drawHudGliderPrompt(ctx, w, h, now) {
-    if (!canGrabGlider()) return;
-    const text = "E  PEGAR O PLANADOR";
+    const glider = canGrabGlider();
+    const ladder = glider ? null : ladderAction();
+    if (!glider && !ladder) return;
+    const text = glider ? "E  PEGAR O PLANADOR" : ladder.up ? "E  SUBIR A ESCADINHA" : "E  DESCER A ESCADINHA";
     ctx.font = "700 5px Silkscreen";
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
@@ -43580,7 +43645,7 @@ void main() {
             <p><b>Soltar direito</b> atira a flecha</p>
             <p><b>Bot\xE3o esquerdo</b> empurra</p>
             <p><b>Shift</b> dash \xB7 <b>Espa\xE7o</b> pula</p>
-            <p><b>E</b> pega o planador no topo da \xE1rvore central</p>
+            <p><b>E</b> pega o planador no topo da \xE1rvore central / sobe escadinhas</p>
             <p><b>Esc</b> pausa \xB7 <b>R</b> reinicia \xB7 <b>M</b> som</p>
             <p><b>Tab</b> mapa \xB7 <b>C</b> furtivo</p>
           </div>
@@ -43759,6 +43824,7 @@ void main() {
     }
   }
   function onKeyDown(e) {
+    lastInput = "keyboard";
     audio.init();
     if (e.code === "Space") e.preventDefault();
     if (e.code === "Tab") {
@@ -43803,7 +43869,7 @@ void main() {
       player.dash();
     }
     if (e.code === "KeyE" && state.mode === "playing" && !e.repeat) {
-      tryGrabGlider();
+      if (!tryGrabGlider()) tryUseLadder();
     }
     if (e.code === "KeyM") {
       audio.init();
@@ -43819,6 +43885,7 @@ void main() {
   }
   function onMouseMove(e) {
     if (document.pointerLockElement === canvas && state.mode === "playing") {
+      if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) lastInput = "keyboard";
       camYaw -= e.movementX * 22e-4;
       camPitch += e.movementY * 2e-3;
       camPitch = clamp2(camPitch, -1.55, 1.55);
@@ -43832,7 +43899,36 @@ void main() {
     return dx * dx + dz * dz < (g.radius + 1.45) * (g.radius + 1.45);
   }
   function tryGrabGlider() {
-    if (canGrabGlider()) player.startGlide();
+    if (canGrabGlider()) {
+      player.startGlide();
+      return true;
+    }
+    return false;
+  }
+  function ladderAction() {
+    if (!player || player.dead || player.fainted || player.gliding) return null;
+    for (const l of verticalWorld.ladders) {
+      const dBase = Math.hypot(player.pos.x - l.ax, player.pos.z - l.az);
+      if (Math.abs(player.pos.y - l.ay) < 1 && dBase < 1.1) return { l, up: true };
+      const dTop = Math.hypot(player.pos.x - l.bx, player.pos.z - l.bz);
+      if (Math.abs(player.pos.y - l.by) < 1 && dTop < 1.1) return { l, up: false };
+    }
+    return null;
+  }
+  function tryUseLadder() {
+    const act = ladderAction();
+    if (!act) return false;
+    const l = act.l;
+    if (act.up) player.pos.set(l.bx, l.by, l.bz);
+    else player.pos.set(l.ax, l.ay, l.az);
+    player.grounded = true;
+    player.velY = 0;
+    player.charging = false;
+    player.charge = 0;
+    player.holdTime = 0;
+    player.landTimer = 0;
+    audio.jump();
+    return true;
   }
   function beginCharge() {
     if (state.mode !== "playing" || state.endTimer > 0 || player.dead || player.fainted || player.gliding) return;
@@ -43856,6 +43952,7 @@ void main() {
     player.charge = 0;
   }
   function onMouseDown(e) {
+    lastInput = "keyboard";
     if (state.mode !== "playing" || state.endTimer > 0 || player.dead || player.fainted || player.gliding) return;
     if (e.button === 0) tryShove();
     if (e.button === 2) beginCharge();
@@ -43926,6 +44023,18 @@ void main() {
     };
     const prev = gamepad.prev;
     const edge = (k) => cur[k] && !prev[k];
+    const anyPadEdge = ["a", "b", "x", "y", "lb", "rb", "lt", "rt", "start", "back", "up", "down"].some((k) => edge(k));
+    if (anyPadEdge) lastInput = "gamepad";
+    if (lastInput !== "gamepad") {
+      gamepad.moveX = 0;
+      gamepad.moveY = 0;
+      gamepad.lookX = 0;
+      gamepad.lookY = 0;
+      gamepad.jumpHeld = false;
+      gamepad.crouchHeld = false;
+      gamepad.prev = cur;
+      return;
+    }
     if (state.mode === "playing") {
       if (!cur.a) gamepad.swallowA = false;
       gamepad.jumpHeld = cur.a && !gamepad.swallowA;
@@ -44056,6 +44165,9 @@ void main() {
     updateSoundLabels();
     setHudDate();
     canvas.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("pointerdown", () => {
+      lastInput = "keyboard";
+    }, true);
     window.addEventListener("mouseup", onMouseUp);
     window.addEventListener("mousemove", onMouseMove);
     canvas.addEventListener("contextmenu", onContextMenu);
@@ -44163,7 +44275,8 @@ void main() {
       audio,
       player,
       enemies,
-      vertical: verticalWorld
+      vertical: verticalWorld,
+      world
     };
   }
   function parseGlbB64(b64) {

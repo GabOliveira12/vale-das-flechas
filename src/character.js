@@ -648,11 +648,11 @@ function startGlbAnim(rig, name, timeScale, once, fade) {
   next.setEffectiveWeight(1);
   next.play();
   if (prev && prev !== next) {
+    // O crossfade fecha as duas ações (soma dos pesos = 1). A ação antiga
+    // só é desligada depois que o próprio mixer chega ao peso zero — usar
+    // setTimeout aqui parava o fade no meio quando o jogo caía de FPS e
+    // misturava a pose de repouso (apareciam braços "extras" / corpo torto).
     next.crossFadeFrom(prev, fade, false);
-    // Depois do crossfade, desliga o clipe antigo para não pesarem 39 clipes.
-    setTimeout(() => {
-      if (rig.anim.action !== prev && prev.isRunning()) prev.stop();
-    }, Math.ceil(fade * 1000) + 30);
   }
   rig.anim.state = name;
   rig.anim.action = next;
@@ -745,7 +745,14 @@ function animateGlbArcher(rig, p) {
   }
 
   startGlbAnim(rig, name, timeScale, once, fade);
-  if (rig.mixer) rig.mixer.update(dt);
+  if (rig.mixer) {
+    rig.mixer.update(dt);
+    // Faxina: ações que já terminaram o fade (peso 0) podem parar; as que
+    // ainda estão fazendo crossfade continuam ativas até o fim.
+    for (const a of rig.mixer._actions) {
+      if (a !== rig.anim.action && a.isRunning() && a.getEffectiveWeight() < 0.0005) a.stop();
+    }
+  }
 
   // Ponto de saída da flecha: acompanha a mão direita (do arco).
   if (rig.handR) {
