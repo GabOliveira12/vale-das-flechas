@@ -3,11 +3,38 @@ import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.j
 import { clamp, lerp } from './config.js';
 
 let archerTemplate = null;
+let enemyTemplate = null;
 
 export function setArcherTemplate(template) {
   archerTemplate = template;
 }
 
+export function setEnemyTemplate(template) {
+  enemyTemplate = template;
+}
+
+
+// Poses de mira refeitas com IK no Blender: mão direita segura o arco à frente,
+// mão esquerda leva a flecha ao nock e puxa a corda. (x, y, z, w)
+const AIM_POSE = {
+  Aim_Start: {
+    upperarm_r: [-0.419454, 0.05378, 0.44362, 0.790169],
+    lowerarm_r: [-0.397556, 0.024183, 0.210727, 0.892725],
+    hand_r: [0.837936, 0.326748, 0.024893, 0.43644],
+    upperarm_l: [-0.73858, -0.028533, 0.210501, 0.639825],
+    lowerarm_l: [-0.074789, -0.03602, 0.036712, 0.995872],
+    hand_l: [0.416152, -0.004457, -0.701088, 0.579027],
+  },
+  Aim_Draw: {
+    upperarm_r: [-0.419454, 0.05378, 0.44362, 0.790169],
+    lowerarm_r: [-0.397556, 0.024183, 0.210727, 0.892725],
+    hand_r: [0.837936, 0.326748, 0.024894, 0.43644],
+    upperarm_l: [-0.688669, -0.08236, -0.010555, 0.720306],
+    lowerarm_l: [-0.393479, -0.086858, 0.318907, 0.857863],
+    hand_l: [0.573738, -0.098985, -0.761385, 0.285167],
+  },
+};
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
 // Curvas de balanço vertical (pelve) amostradas do pacote character-motions.glb.
 const MOTION_BOB = {
@@ -236,6 +263,7 @@ function buildMaterials(palette) {
 }
 
 export function createArcher({ enemy = false } = {}) {
+  if (enemy && enemyTemplate) return createGlbRig(enemyTemplate, true, 'otter');
   if (archerTemplate) return createGlbRig(archerTemplate, enemy);
   const palette = enemy ? ENEMY_PALETTE : PLAYER_PALETTE;
   const m = buildMaterials(palette);
@@ -514,7 +542,7 @@ export function animateArcher(rig, p) {
 const _aimTempQuat = new THREE.Quaternion();
 const _aimTempVec = new THREE.Vector3();
 
-function createGlbRig(template, enemy) {
+function createGlbRig(template, enemy, variant = 'archer') {
   const root = new THREE.Group();
   const visual = new THREE.Group();
   root.add(visual);
@@ -542,9 +570,17 @@ function createGlbRig(template, enemy) {
       m.roughness = 0.92;
       m.metalness = 0.0;
       if (enemy) {
-        m.color.multiply(new THREE.Color(0.62, 0.4, 0.52));
-        m.emissive = new THREE.Color(0x260912);
-        m.emissiveIntensity = 0.45;
+        if (variant === 'otter') {
+          // Lontra: mantém a arte legível mesmo nos cantos escuros do vale.
+          m.color.multiply(new THREE.Color(1.0, 0.92, 0.95));
+          m.emissive = new THREE.Color(0xffffff);
+          m.emissiveMap = m.map;
+          m.emissiveIntensity = 0.26;
+        } else {
+          m.color.multiply(new THREE.Color(0.62, 0.4, 0.52));
+          m.emissive = new THREE.Color(0x260912);
+          m.emissiveIntensity = 0.45;
+        }
       }
       m.userData.baseEmissive = m.emissive.clone();
       m.needsUpdate = true;
@@ -589,8 +625,14 @@ function createGlbRig(template, enemy) {
     const obj = model.getObjectByName(b);
     if (obj) aimBoneObjects[b] = obj;
   }
+  // Poses novas (IK) têm prioridade sobre as antigas gravadas nos clipes.
+  for (const b of aimBones) {
+    if (AIM_POSE.Aim_Start[b]) aimStart[b] = new THREE.Quaternion(...AIM_POSE.Aim_Start[b]);
+    if (AIM_POSE.Aim_Draw[b]) aimDraw[b] = new THREE.Quaternion(...AIM_POSE.Aim_Draw[b]);
+  }
 
   const handR = model.getObjectByName('hand_r');
+  const handL = model.getObjectByName('hand_l');
   const bow = new THREE.Object3D();
   bow.position.set(-0.45, 1.15, 0.3);
   root.add(bow);
@@ -632,6 +674,7 @@ function createGlbRig(template, enemy) {
     aimDraw,
     aimBoneObjects,
     handR,
+    handL,
   };
 }
 
@@ -694,9 +737,23 @@ function animateGlbArcher(rig, p) {
     rig.bow.position.y += 0.04;
   }
   if (rig.nocked) {
-    rig.nocked.position.copy(rig.bow.position);
-    rig.nocked.position.y += 0.02;
-    rig.nocked.position.z -= draw * 0.32;
+    if (rig.handL) {
+      // A flecha é segurada pela mão que puxa a corda, apontando para o arco.
+      rig.handL.getWorldPosition(_aimTempVec);
+      rig.root.worldToLocal(_aimTempVec);
+      rig.nocked.position.copy(_aimTempVec);
+      rig.nocked.position.y += 0.02;
+      const toBow = rig.bow.position.clone().sub(rig.nocked.position);
+      if (toBow.lengthSq() > 0.0001) {
+        toBow.normalize();
+        rig.nocked.quaternion.setFromUnitVectors(Z_AXIS, toBow);
+      }
+    } else {
+      rig.nocked.position.copy(rig.bow.position);
+      rig.nocked.position.y += 0.02;
+      rig.nocked.position.z -= draw * 0.32;
+      rig.nocked.quaternion.identity();
+    }
     rig.nocked.visible = rig.nockedRequested && aim > 0.15;
   }
 

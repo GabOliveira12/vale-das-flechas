@@ -20,7 +20,7 @@ import {
   angleDelta,
 } from './config.js';
 import { createWorld } from './world.js';
-import { createArcher, animateArcher, setNockedVisible, flashCharacter, setArcherTemplate } from './character.js';
+import { createArcher, animateArcher, setNockedVisible, flashCharacter, setArcherTemplate, setEnemyTemplate } from './character.js';
 import { AudioEngine } from './audio.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
@@ -30,9 +30,6 @@ const VISION_HALF_ANGLE = Math.PI / 3;
 const VISION_CROUCH_FACTOR = 0.55;
 const VISION_NEAR = 2.2;
 const CROUCH_SPEED_FACTOR = 0.55;
-const KILLCAM_TIME_SCALE = 0.16;
-const KILLCAM_LEAD_STEPS = 15;
-const KILLCAM_STEP = 1 / 60;
 const LEASH_RANGE = 24;
 const PLAYER_RADIUS = 0.42;
 const MAX_CHARGE = 0.7;
@@ -80,7 +77,7 @@ renderer.setPixelRatio(1);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = 1.13;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
@@ -300,7 +297,7 @@ function spawnArrow(owner, origin, dir, speed, gravity, damage, source) {
   const trail = makeTrail(owner === 'player' ? 0xfff3c0 : 0xff8a3c);
   trail.history = [origin.clone()];
   scene.add(trail.line);
-  arrows.push({ owner, mesh, trail, vel: dir.clone().multiplyScalar(speed), gravity, damage, source, life: 5, stuck: false, stuckT: 0 });
+  arrows.push({ owner, mesh, trail, vel: dir.clone().multiplyScalar(speed), gravity, damage, source, life: 5, stuck: false, stuckT: 0, path: [origin.clone()], age: 0, flybyPlayed: false });
 }
 
 function updateTrail(a) {
@@ -1009,7 +1006,7 @@ class Archer {
     this.bar.fill.position.x = -(this.bar.width / 2) * (1 - ratio);
   }
 
-  takeDamage(dmg, point) {
+  takeDamage(dmg, point, headshot = false) {
     if (!this.alive) return false;
     this.hp -= dmg;
     this.flash = 0.6;
@@ -1019,11 +1016,12 @@ class Archer {
     this.draw = 0;
     this.bar.group.visible = true;
     this.updateBar();
+    const vol = spatialVolume(Math.hypot(player.pos.x - this.pos.x, player.pos.z - this.pos.z));
+    if (headshot) audio.headshot(vol); else audio.hit(vol);
     if (this.hp <= 0) {
       this.die(point);
       return true;
     }
-    audio.hit(spatialVolume(Math.hypot(player.pos.x - this.pos.x, player.pos.z - this.pos.z)));
     spawnBurst(point, [0xffb24a, 0xffe07a, 0xff8a3c], 8);
     return true;
   }
@@ -1294,10 +1292,6 @@ function spatialVolume(dist) {
 
 // ---- Câmera --------------------------------------------------------------
 function updateCamera(dt, realDt) {
-  if (killCam) {
-    updateKillCamCamera(realDt);
-    return;
-  }
   if (debugCam) {
     camYaw = debugCam.yaw;
     camPitch = debugCam.pitch;
@@ -1336,51 +1330,96 @@ function updateCamera(dt, realDt) {
   camera.updateProjectionMatrix();
 }
 
-function updateKillCamCamera(realDt) {
-  const p = killCam.arrow.mesh.position;
-  const v = new THREE.Vector3(killCam.arrow.vel.x, killCam.arrow.vel.y, killCam.arrow.vel.z).normalize();
+function updateKillCamCamera(realDt, snap = false) {
+  const a = killCam.arrow;
+  const p = a.mesh.position;
+  const v = new THREE.Vector3(0, 0, 1).applyQuaternion(a.mesh.quaternion).normalize();
   const side = new THREE.Vector3(-v.z, 0, v.x);
   if (side.lengthSq() < 0.0001) side.set(1, 0, 0);
   else side.normalize();
   const desired = new THREE.Vector3(
-    p.x - v.x * 2.6 + side.x * 1.3,
-    p.y + 0.75,
-    p.z - v.z * 2.6 + side.z * 1.3,
+    p.x - v.x * 2.8 + side.x * 1.35,
+    p.y + 0.85,
+    p.z - v.z * 2.8 + side.z * 1.35,
   );
   const ground = surfaceHeight(desired.x, desired.z) + 0.3;
   if (desired.y < ground) desired.y = ground;
-  camera.position.lerp(desired, 1 - Math.exp(-8 * realDt));
-  camera.lookAt(p.x + v.x * 1.3, p.y + 0.12, p.z + v.z * 1.3);
-  currentFov = damp(currentFov, 42, 4, realDt);
+  if (snap) camera.position.copy(desired);
+  else camera.position.lerp(desired, 1 - Math.exp(-8 * realDt));
+  camera.lookAt(p.x + v.x * 1.5, p.y + 0.12, p.z + v.z * 1.5);
+  currentFov = snap ? 42 : damp(currentFov, 42, 4, realDt);
   camera.fov = currentFov;
   camera.updateProjectionMatrix();
 }
 
-function predictKillingHeadshot(a, from) {
-  if (!a || a.owner !== 'player') return null;
-  let px = from.x, py = from.y, pz = from.z;
-  let vx = a.vel.x, vy = a.vel.y, vz = a.vel.z;
-  const prev = new THREE.Vector3(px, py, pz);
-  const next = new THREE.Vector3();
-  for (let i = 0; i < KILLCAM_LEAD_STEPS; i++) {
-    vy -= a.gravity * KILLCAM_STEP;
-    next.set(px + vx * KILLCAM_STEP, py + vy * KILLCAM_STEP, pz + vz * KILLCAM_STEP);
-    for (const e of enemies) {
-      if (!e.alive) continue;
-      const res = arrowHitsCharacter(prev, next, e.pos, 1.2, 0.55, 1.9, 0.38);
-      if (res.hit) return res.head && e.hp <= 100 ? e : null;
-    }
-    if (next.y <= surfaceHeight(next.x, next.z) + 0.05) return null;
-    if (Math.hypot(next.x, next.z) > PLAY_RADIUS + 4) return null;
-    px = next.x; py = next.y; pz = next.z;
-    prev.copy(next);
+// A câmera de headshot só é iniciada AQUI, depois que a colisão da flecha
+// com a cabeça foi confirmada pelo próprio updateArrows. Antes havia uma
+// previsão que disparava a câmera em tiros que acabavam passando de lado.
+function startHeadshotReplay(a, e, dmg, impact) {
+  const all = (a.path && a.path.length ? a.path.slice() : [a.mesh.position.clone()]);
+  all.push(impact.clone());
+  // Remonta os últimos ~15 m do voo (30 amostras no máximo).
+  let start = all.length - 1;
+  let total = 0;
+  while (start > 0) {
+    total += all[start].distanceTo(all[start - 1]);
+    start--;
+    if (total >= 15 || all.length - start >= 30) break;
   }
-  return null;
+  const pts = all.slice(start).filter((p, i, arr) => i === 0 || p.distanceToSquared(arr[i - 1]) > 1e-8);
+  if (pts.length < 2) pts.push(impact.clone());
+  let length = 0;
+  for (let i = 1; i < pts.length; i++) length += pts[i].distanceTo(pts[i - 1]);
+  const duration = clamp(length * 0.085, 0.65, 1.25);
+  killCam = {
+    arrow: a, enemy: e, damage: dmg, impact: impact.clone(), pts,
+    t: 0, duration, hold: 0.2, holdT: 0, started: false, camStarted: false,
+  };
+  state.mode = 'killcam';
+  for (const en of enemies) en.visionCone.visible = false;
+  a.trail.history = [];
+  a.trail.line.visible = true;
 }
 
-function startKillCam(a, target) {
-  killCam = { arrow: a, enemy: target, left: 3.4 };
-  for (const e of enemies) e.visionCone.visible = false;
+function updateKillCamReplay(realDt) {
+  const kc = killCam;
+  if (!kc) { state.mode = 'playing'; return; }
+  const a = kc.arrow;
+  const n = kc.pts.length;
+  if (!kc.started) {
+    kc.started = true;
+    a.trail.history = [];
+  }
+  if (kc.t < kc.duration) {
+    kc.t = Math.min(kc.duration, kc.t + realDt);
+    const f = (kc.t / kc.duration) * (n - 1);
+    const i0 = Math.min(n - 2, Math.floor(f));
+    const i1 = i0 + 1;
+    const fr = clamp(f - i0, 0, 1);
+    a.mesh.position.lerpVectors(kc.pts[i0], kc.pts[i1], fr);
+    const dir = new THREE.Vector3().subVectors(kc.pts[i1], kc.pts[i0]);
+    if (dir.lengthSq() > 1e-8) a.mesh.quaternion.setFromUnitVectors(FORWARD, dir.normalize());
+    updateTrail(a);
+    updateKillCamCamera(realDt, !kc.camStarted);
+    kc.camStarted = true;
+  } else {
+    kc.holdT += realDt;
+    updateKillCamCamera(realDt);
+    if (kc.holdT >= kc.hold) finishHeadshotReplay(kc);
+  }
+}
+
+function finishHeadshotReplay(kc) {
+  if (killCam !== kc) return;
+  killCam = null;
+  state.mode = 'playing';
+  const a = kc.arrow, e = kc.enemy;
+  state.hits++;
+  hitmarker();
+  addShake(0.24);
+  spawnBurst(kc.impact, [0xffe07a, 0xfff3c0, 0xff7a4a], 12, { speed: 3.2, gravity: -5 });
+  e.takeDamage(kc.damage, kc.impact, true);
+  removeArrow(a);
 }
 
 function updateSunlight(targetPos) {
@@ -1394,7 +1433,6 @@ function addShake(v) {
 }
 
 function computeTimeScale() {
-  if (killCam && state.mode === 'playing') return KILLCAM_TIME_SCALE;
   if (player && player.charging && !player.dead && !player.fainted && state.mode === 'playing') {
     const ratio = clamp(player.charge / MAX_CHARGE, 0, 1);
     return 1 - (1 - SLOW_MIN) * Math.pow(ratio, 3);
@@ -2156,6 +2194,268 @@ function toggleMap() {
   }
 }
 
+
+// ---- Minimapa de papel (canto inferior direito) ---------------------------
+const MM_SIZE = 112;
+const MM_CX = MM_SIZE / 2;
+const MM_CY = MM_SIZE / 2 + 4;
+const MM_R = 46;
+const MM_SCALE = MM_R / (PLAY_RADIUS + 2);
+let mmPaper = null;
+
+function buildMinimapPaper() {
+  const c = document.createElement('canvas');
+  c.width = MM_SIZE;
+  c.height = MM_SIZE;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  let seed = 0x5eed1234;
+  const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+
+  // Papel velho, com borda queimada e algumas manchas.
+  g.fillStyle = '#3a2b1c';
+  g.fillRect(0, 0, MM_SIZE, MM_SIZE);
+  const grad = g.createLinearGradient(0, 0, MM_SIZE, MM_SIZE);
+  grad.addColorStop(0, '#e2d0a7');
+  grad.addColorStop(0.52, '#d6c195');
+  grad.addColorStop(1, '#c4ac7f');
+  g.fillStyle = grad;
+  g.fillRect(1.5, 1.5, MM_SIZE - 3, MM_SIZE - 3);
+  g.fillStyle = 'rgba(91, 58, 26, 0.12)';
+  g.fillRect(2, 2, MM_SIZE - 4, 2);
+  g.fillRect(2, MM_SIZE - 4, MM_SIZE - 4, 2);
+  for (let i = 0; i < 5; i++) {
+    const sx = 8 + rnd() * (MM_SIZE - 16), sy = 12 + rnd() * (MM_SIZE - 22);
+    const rr = 4 + rnd() * 12;
+    g.beginPath();
+    g.ellipse(sx, sy, rr, rr * (0.45 + rnd() * 0.35), rnd() * 3, 0, Math.PI * 2);
+    g.fillStyle = `rgba(103, 70, 31, ${0.025 + rnd() * 0.04})`;
+    g.fill();
+  }
+  for (let i = 0; i < 34; i++) {
+    g.fillStyle = `rgba(80, 55, 28, ${0.05 + rnd() * 0.1})`;
+    g.fillRect(3 + Math.floor(rnd() * (MM_SIZE - 6)), 3 + Math.floor(rnd() * (MM_SIZE - 6)), 1, 1);
+  }
+  // Dobra no canto e borda; uma linha irregular segura o "papel".
+  g.fillStyle = '#b39a6e';
+  g.beginPath();
+  g.moveTo(MM_SIZE - 12, MM_SIZE - 2);
+  g.lineTo(MM_SIZE - 2, MM_SIZE - 12);
+  g.lineTo(MM_SIZE - 2, MM_SIZE - 2);
+  g.closePath();
+  g.fill();
+  g.strokeStyle = 'rgba(76, 49, 22, 0.6)';
+  g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(MM_SIZE - 12, MM_SIZE - 2);
+  g.lineTo(MM_SIZE - 2, MM_SIZE - 12);
+  g.stroke();
+  g.strokeStyle = '#5b3e21';
+  g.lineWidth = 1;
+  g.strokeRect(3.5, 3.5, MM_SIZE - 7, MM_SIZE - 7);
+  g.strokeStyle = 'rgba(107, 77, 44, 0.7)';
+  g.strokeRect(5.5, 5.5, MM_SIZE - 11, MM_SIZE - 11);
+
+  // Interior do mapa (recorte circular).
+  g.save();
+  g.beginPath();
+  g.arc(MM_CX, MM_CY, MM_R, 0, Math.PI * 2);
+  g.clip();
+  g.fillStyle = 'rgba(142, 112, 68, 0.16)';
+  g.fillRect(0, 0, MM_SIZE, MM_SIZE);
+  // vegetação rabiscada
+  for (const c0 of world.colliders) {
+    if (c0.r > 1.15) continue;
+    const x = MM_CX + c0.x * MM_SCALE;
+    const y = MM_CY + c0.z * MM_SCALE;
+    if (Math.hypot(x - MM_CX, y - MM_CY) > MM_R - 1) continue;
+    g.fillStyle = `rgba(61, 67, 40, ${0.12 + (c0.r % 0.2) * 1.6})`;
+    g.fillRect(Math.round(x), Math.round(y), 1, 1);
+  }
+  // linhas guia / rosa dos ventos
+  g.strokeStyle = 'rgba(96, 66, 34, 0.22)';
+  g.lineWidth = 0.6;
+  for (const f of [0.35, 0.68]) {
+    g.beginPath(); g.arc(MM_CX, MM_CY, MM_R * f, 0, Math.PI * 2); g.stroke();
+  }
+  g.beginPath();
+  g.moveTo(MM_CX - MM_R, MM_CY); g.lineTo(MM_CX + MM_R, MM_CY);
+  g.moveTo(MM_CX, MM_CY - MM_R); g.lineTo(MM_CX, MM_CY + MM_R);
+  g.stroke();
+
+  // água com lavagem azulada e ondas
+  g.beginPath();
+  g.arc(MM_CX + WATER.x * MM_SCALE, MM_CY + WATER.z * MM_SCALE, WATER.radius * MM_SCALE, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(101, 132, 137, 0.62)';
+  g.fill();
+  g.strokeStyle = 'rgba(61, 80, 78, 0.8)';
+  g.lineWidth = 0.8;
+  g.stroke();
+  g.strokeStyle = 'rgba(65, 91, 93, 0.55)';
+  g.lineWidth = 0.6;
+  for (let k = -2; k <= 2; k++) {
+    const wy = MM_CY + WATER.z * MM_SCALE + k * 4;
+    g.beginPath();
+    g.moveTo(MM_CX + WATER.x * MM_SCALE - 7, wy);
+    g.quadraticCurveTo(MM_CX + WATER.x * MM_SCALE, wy - 2, MM_CX + WATER.x * MM_SCALE + 7, wy);
+    g.stroke();
+  }
+
+  // trilhas a nanquim
+  g.lineJoin = 'round';
+  g.lineCap = 'round';
+  for (const path of PATHS) {
+    g.beginPath();
+    path.forEach(([x, z], i) => (i ? g.lineTo(MM_CX + x * MM_SCALE, MM_CY + z * MM_SCALE) : g.moveTo(MM_CX + x * MM_SCALE, MM_CY + z * MM_SCALE)));
+    g.strokeStyle = 'rgba(81, 56, 30, 0.86)';
+    g.lineWidth = 2.1;
+    g.stroke();
+    g.strokeStyle = 'rgba(234, 214, 167, 0.65)';
+    g.lineWidth = 0.7;
+    g.stroke();
+  }
+
+  // locais: pequenos losangos de tinta, numerados
+  g.font = "700 4px Silkscreen";
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  LANDMARKS.forEach((lm, i) => {
+    const x = MM_CX + lm.x * MM_SCALE, y = MM_CY + lm.z * MM_SCALE;
+    g.beginPath();
+    g.moveTo(x, y - 3.2); g.lineTo(x + 3.2, y); g.lineTo(x, y + 3.2); g.lineTo(x - 3.2, y);
+    g.closePath();
+    g.fillStyle = '#8a3727';
+    g.fill();
+    g.fillStyle = '#f2dfb6';
+    g.fillText(String(i + 1), x, y + 0.3);
+  });
+  g.restore();
+
+  // borda do mundo
+  g.strokeStyle = 'rgba(71, 47, 25, 0.9)';
+  g.lineWidth = 1.2;
+  g.beginPath();
+  g.arc(MM_CX, MM_CY, MM_R, 0, Math.PI * 2);
+  g.stroke();
+  g.strokeStyle = 'rgba(94, 64, 34, 0.4)';
+  g.lineWidth = 0.6;
+  g.beginPath();
+  g.arc(MM_CX, MM_CY, MM_R - 2, 0, Math.PI * 2);
+  g.stroke();
+
+  // título escrito e a rosa dos ventos
+  g.font = "400 7px VT323";
+  g.textAlign = 'center';
+  g.textBaseline = 'top';
+  g.fillStyle = '#4d3218';
+  g.fillText('MAPA DO VALE', MM_CX, 4.4);
+  g.font = "700 5px Silkscreen";
+  g.fillStyle = '#4d3218';
+  g.fillText('N', 104, 4.5);
+  g.beginPath();
+  g.moveTo(106.5, 11); g.lineTo(104.5, 14); g.lineTo(108.5, 14); g.closePath();
+  g.fillStyle = '#8a3727';
+  g.fill();
+  return c;
+}
+
+function drawHudMinimap(ctx, vw, vh, now) {
+  if (!player) return;
+  if (!mmPaper) mmPaper = buildMinimapPaper();
+  const x0 = Math.round(vw - 8 - MM_SIZE);
+  const y0 = Math.round(vh - 8 - MM_SIZE);
+  // sombra dura, como um pedaço de papel pousado sobre a tela
+  ctx.fillStyle = 'rgba(2, 2, 6, 0.55)';
+  ctx.fillRect(x0 + 2, y0 + 2, MM_SIZE, MM_SIZE);
+  ctx.drawImage(mmPaper, x0, y0);
+
+  const cx = x0 + MM_CX, cy = y0 + MM_CY;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, MM_R, 0, Math.PI * 2);
+  ctx.clip();
+
+  // Cones de visão dos inimigos: o alcance REAL (encolhe quando você agacha).
+  for (const e of enemies) {
+    if (!e.alive) continue;
+    const ex = cx + e.pos.x * MM_SCALE, ez = cy + e.pos.z * MM_SCALE;
+    const range = enemyVisionRange(e) * MM_SCALE;
+    const dirA = Math.atan2(Math.cos(e.yaw), Math.sin(e.yaw));
+    const a0 = dirA - VISION_HALF_ANGLE, a1 = dirA + VISION_HALF_ANGLE;
+    ctx.beginPath();
+    ctx.moveTo(ex, ez);
+    ctx.arc(ex, ez, range, a0, a1);
+    ctx.closePath();
+    ctx.fillStyle = e.alerted ? 'rgba(126, 31, 22, 0.27)' : 'rgba(134, 55, 28, 0.20)';
+    ctx.fill();
+    ctx.strokeStyle = e.alerted ? 'rgba(95, 20, 15, 0.85)' : 'rgba(93, 44, 24, 0.72)';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+    ctx.setLineDash([2, 2]);
+    ctx.beginPath();
+    ctx.arc(ex, ez, range, a0, a1);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // pequenas linhas radiais para parecer traçado a pena
+    ctx.strokeStyle = 'rgba(96, 48, 25, 0.26)';
+    ctx.lineWidth = 0.6;
+    for (const f of [0.5, 0.75]) {
+      const a = dirA + (f - 0.5) * 2 * VISION_HALF_ANGLE;
+      ctx.beginPath();
+      ctx.moveTo(ex, ez);
+      ctx.lineTo(ex + Math.sin(a) * range, ez + Math.cos(a) * range);
+      ctx.stroke();
+    }
+  }
+
+  // Marcas dos arqueiros.
+  for (const e of enemies) {
+    if (!e.alive) continue;
+    const ex = cx + e.pos.x * MM_SCALE, ez = cy + e.pos.z * MM_SCALE;
+    if (e.alerted) {
+      ctx.beginPath();
+      ctx.arc(ex, ez, 4.3, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(118, 26, 20, 0.95)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(ex, ez, 2.4, 0, Math.PI * 2);
+    ctx.fillStyle = e.alerted ? '#741d15' : '#7c3520';
+    ctx.fill();
+    ctx.strokeStyle = '#eed9ae';
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+  }
+
+  // Sua seta (posição + direção da câmera).
+  const px = cx + player.pos.x * MM_SCALE, pz = cy + player.pos.z * MM_SCALE;
+  ctx.save();
+  ctx.translate(px, pz);
+  ctx.rotate(Math.PI - player.yaw);
+  ctx.beginPath();
+  ctx.moveTo(0, -6.5); ctx.lineTo(4.8, 4.5); ctx.lineTo(0, 2.2); ctx.lineTo(-4.8, 4.5);
+  ctx.closePath();
+  ctx.fillStyle = player.crouching ? '#d7b44f' : '#fff4d5';
+  ctx.fill();
+  ctx.strokeStyle = '#24170d';
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+  ctx.restore();
+  ctx.restore();
+
+  // Se o jogador foi visto, a borda do papel pulsa em tinta vermelha.
+  const seen = enemies.some((e) => e.alive && e.alerted) || player.dead;
+  if (seen) {
+    ctx.save();
+    ctx.globalAlpha = 0.5 + 0.35 * Math.sin(now * 0.012);
+    ctx.strokeStyle = '#9c3324';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x0 + 1.5, y0 + 1.5, MM_SIZE - 3, MM_SIZE - 3);
+    ctx.restore();
+  }
+}
+
 const HUD_ZOOM = 1.5;
 
 function drawHud() {
@@ -2187,6 +2487,7 @@ function drawHud() {
   drawHudToast(ctx, vw, vh, now, 0);
   drawHudVignette(ctx, vw, vh, now);
   drawHudHitmarker(ctx, vw, vh, now);
+  drawHudMinimap(ctx, vw, vh, now);
   ctx.restore();
 }
 
@@ -2250,10 +2551,24 @@ function updateArrows(dt) {
       }
       continue;
     }
+    a.age = (a.age || 0) + dt;
+    if (!a.flybyPlayed) {
+      if (a.owner === 'player' && a.age > 0.06) {
+        audio.arrowFlyby(0.75);
+        a.flybyPlayed = true;
+      } else if (a.owner !== 'player') {
+        const pd = Math.hypot(player.pos.x - a.mesh.position.x, player.pos.z - a.mesh.position.z);
+        if (pd < 11) {
+          audio.arrowFlyby(spatialVolume(pd) * 0.85);
+          a.flybyPlayed = true;
+        }
+      }
+    }
     const prev = a.mesh.position.clone();
     a.vel.y -= a.gravity * dt;
     const next = prev.clone().addScaledVector(a.vel, dt);
     let hit = false;
+    let replayStarted = false;
 
     if (a.owner === 'player') {
       for (const e of enemies) {
@@ -2261,7 +2576,14 @@ function updateArrows(dt) {
         const res = arrowHitsCharacter(prev, next, e.pos, 1.2, 0.55, 1.9, 0.38);
         if (res.hit) {
           const dmg = res.head ? 100 : 50; // dano dobrado na cabeça
-          e.takeDamage(dmg, next);
+          if (res.head && e.hp <= dmg) {
+            // Colisão real na cabeça (e letal) confirmada: só agora a câmera lenta começa.
+            startHeadshotReplay(a, e, dmg, next);
+            arrows.splice(i, 1);
+            replayStarted = true;
+            break;
+          }
+          e.takeDamage(dmg, next, res.head);
           state.hits++;
           hitmarker();
           hit = true;
@@ -2276,6 +2598,7 @@ function updateArrows(dt) {
       }
     }
 
+    if (replayStarted) continue;
     if (hit) {
       spawnBurst(next, a.owner === 'player' ? [0xffe07a, 0xfff3c0] : [0xff8a3c, 0xff4a2a], 6);
       removeArrow(a);
@@ -2305,11 +2628,6 @@ function updateArrows(dt) {
       continue;
     }
 
-    if (!killCam && a.owner === 'player' && state.endTimer <= 0) {
-      const target = predictKillingHeadshot(a, next);
-      if (target) startKillCam(a, target);
-    }
-
     a.life -= dt;
     if (a.life <= 0) {
       removeArrow(a);
@@ -2319,6 +2637,10 @@ function updateArrows(dt) {
 
     a.mesh.position.copy(next);
     a.mesh.quaternion.setFromUnitVectors(FORWARD, a.vel.clone().normalize());
+    if (a.path) {
+      a.path.push(next.clone());
+      if (a.path.length > 90) a.path.shift();
+    }
     updateTrail(a);
   }
 }
@@ -2684,6 +3006,7 @@ function updateDiscovery() {
 
 // ---- Entrada -------------------------------------------------------------
 function onKeyDown(e) {
+  audio.init();
   if (e.code === 'Space') e.preventDefault();
   if (e.code === 'Tab') {
     e.preventDefault();
@@ -2867,11 +3190,8 @@ function loop(now) {
   last = now;
   const time = now / 1000;
   const dt = realDt * computeTimeScale();
-  if (killCam) {
-    killCam.left -= realDt;
-    if (killCam.left <= 0) killCam = null;
-  }
   pollGamepad();
+  if (state.mode === 'killcam' && !killCam) state.mode = 'playing';
 
   if (state.mode === 'menu') {
     menuAngle += dt * 0.05;
@@ -2918,13 +3238,17 @@ function loop(now) {
     updateDiscovery();
     updateReticle();
     updateChargeBar();
+  } else if (state.mode === 'killcam' && killCam) {
+    updateKillCamReplay(realDt);
+    updateSunlight(killCam ? killCam.arrow.mesh.position : player.pos);
   } else {
     updateParticles(dt);
     updateSunlight(player ? player.pos : new THREE.Vector3(0, 0, 0));
   }
 
-  const anyAlerted = state.mode === 'playing' && enemies.some((e) => e.alive && e.alerted);
+  const anyAlerted = (state.mode === 'playing' || state.mode === 'killcam') && enemies.some((e) => e.alive && e.alerted);
   audio.setCombat(anyAlerted);
+  audio.setMenu(state.mode === 'menu' || state.mode === 'won' || state.mode === 'lost');
   world.updateAmbient(dt, time, camera);
   audio.updateAmbient(time, realDt);
   updateCozyHud();
@@ -3081,33 +3405,39 @@ function startGameApp() {
   };
 }
 
-function loadArcherFromEmbedded() {
-  const b64 = window.__ARCHER_GLB_B64 || '';
-  if (!b64 || b64.startsWith('/*')) {
+function parseGlbB64(b64) {
+  return new Promise((resolve, reject) => {
+    try {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      new GLTFLoader().parse(bytes.buffer, '', resolve, reject);
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+async function loadTemplatesFromEmbedded() {
+  const archerB64 = window.__ARCHER_GLB_B64 || '';
+  if (!archerB64 || archerB64.startsWith('/*')) {
     startGameApp();
     return;
   }
   try {
-    const bin = atob(b64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const loader = new GLTFLoader();
-    loader.parse(
-      bytes.buffer,
-      '',
-      (gltf) => {
-        setArcherTemplate(gltf);
-        startGameApp();
-      },
-      (err) => {
-        console.warn('GLB do arqueiro não carregou; usando o modelo procedural.', err);
-        startGameApp();
-      },
-    );
+    setArcherTemplate(await parseGlbB64(archerB64));
   } catch (err) {
     console.warn('GLB do arqueiro não carregou; usando o modelo procedural.', err);
-    startGameApp();
   }
+  const otterB64 = window.__OTTER_GLB_B64 || '';
+  if (otterB64 && !otterB64.startsWith('/*')) {
+    try {
+      setEnemyTemplate(await parseGlbB64(otterB64));
+    } catch (err) {
+      console.warn('GLB da lontra não carregou; inimigos usam o arqueiro antigo.', err);
+    }
+  }
+  startGameApp();
 }
 
-loadArcherFromEmbedded();
+loadTemplatesFromEmbedded();

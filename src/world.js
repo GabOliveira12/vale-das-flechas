@@ -98,10 +98,10 @@ function makeSkyMaterial() {
     depthWrite: false,
     fog: false,
     uniforms: {
-      topColor: { value: new THREE.Color('#262b5e') },
-      midColor: { value: new THREE.Color('#8f5aa2') },
-      horizonColor: { value: new THREE.Color('#f3aa8d') },
-      sunColor: { value: new THREE.Color('#ffe2a1') },
+      topColor: { value: new THREE.Color('#12142f') },
+      midColor: { value: new THREE.Color('#46325e') },
+      horizonColor: { value: new THREE.Color('#b26361') },
+      sunColor: { value: new THREE.Color('#ffb17a') },
       sunDir: { value: SUN_DIR.clone() },
     },
     vertexShader: /* glsl */ `
@@ -196,18 +196,61 @@ export function createWorld(scene) {
   const rng = mulberry32(20261216);
 
   // ---- Céu, névoa e iluminação ------------------------------------------
-  scene.fog = new THREE.Fog(0xa87fa6, 26, 108);
+  scene.fog = new THREE.Fog(0x5b496b, 25, 102);
   const sky = new THREE.Mesh(new THREE.SphereGeometry(420, 32, 16), makeSkyMaterial());
   sky.frustumCulled = false;
   sky.renderOrder = -10;
   scene.add(sky);
 
+  const fxRng = mulberry32(0x51a77);
+  // Estrelas: pontos frios no alto, espiando o vale.
+  const starCount = 320;
+  const starPos = new Float32Array(starCount * 3);
+  for (let i = 0; i < starCount; i++) {
+    const a = fxRng() * Math.PI * 2;
+    const h = 0.12 + fxRng() * 0.88;
+    const r = Math.sqrt(Math.max(0, 1 - h * h));
+    starPos[i * 3] = Math.cos(a) * r * 360;
+    starPos[i * 3 + 1] = h * 360;
+    starPos[i * 3 + 2] = Math.sin(a) * r * 360;
+  }
+  const stars = new THREE.Points(
+    new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(starPos, 3)),
+    new THREE.PointsMaterial({ color: 0xd2d4f2, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0.55, depthWrite: false, fog: false }),
+  );
+  stars.frustumCulled = false;
+  stars.renderOrder = -9;
+  scene.add(stars);
+
+  // Corvos: silhuetas escuras cruzando o céu de vez em quando.
+  const crows = [];
+  const crowMat = new THREE.MeshBasicMaterial({ color: 0x0d0a14, side: THREE.DoubleSide });
+  for (let i = 0; i < 7; i++) {
+    const cg = new THREE.Group();
+    const wingGeo = new THREE.BufferGeometry();
+    wingGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.9, 0, -0.22, 0.42, 0, 0.26], 3));
+    wingGeo.computeVertexNormals();
+    const wr = new THREE.Mesh(wingGeo, crowMat);
+    const wl = new THREE.Mesh(wingGeo, crowMat);
+    wl.scale.x = -1;
+    const body = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.58, 4), crowMat);
+    body.rotation.x = Math.PI / 2;
+    cg.add(wr, wl, body);
+    cg.scale.setScalar(0.8 + fxRng() * 0.6);
+    scene.add(cg);
+    crows.push({
+      group: cg, wr, wl,
+      radius: 17 + fxRng() * 24, height: 8 + fxRng() * 10, phase: fxRng() * Math.PI * 2,
+      speed: 0.055 + fxRng() * 0.045, bob: fxRng() * 2,
+    });
+  }
+
   const sunGlow = new THREE.Sprite(
     new THREE.SpriteMaterial({
-      map: radialSpriteTexture(0, 0.5, '#fff0c4'),
-      color: 0xffd79e,
+      map: radialSpriteTexture(0, 0.5, '#ffd0a0'),
+      color: 0xe9a070,
       transparent: true,
-      opacity: 0.48,
+      opacity: 0.30,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       fog: false,
@@ -216,9 +259,9 @@ export function createWorld(scene) {
   sunGlow.scale.set(120, 120, 1);
   scene.add(sunGlow);
 
-  const hemi = new THREE.HemisphereLight(0xb4b8fa, 0x5a4358, 1.35);
+  const hemi = new THREE.HemisphereLight(0x9599d8, 0x3b2a44, 1.28);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xffd0a2, 4.0);
+  const sun = new THREE.DirectionalLight(0xffb88f, 3.9);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.left = -34;
@@ -515,6 +558,17 @@ export function createWorld(scene) {
       for (const s of shards) {
         s.mesh.rotation.y += dt * 0.5;
         s.mesh.position.y = s.baseY + Math.sin(time * 1.4 + s.phase) * 0.35;
+      }
+
+      // Revoada silenciosa.
+      for (const c of crows) {
+        const a = time * c.speed + c.phase;
+        c.group.position.set(Math.cos(a) * c.radius, c.height + Math.sin(time * 0.6 + c.phase) * 1.2, Math.sin(a) * c.radius * 0.82);
+        c.group.rotation.y = -a + Math.PI * 0.5;
+        c.group.rotation.z = Math.sin(time * 0.9 + c.phase) * 0.12;
+        const flap = Math.sin(time * 7.5 + c.bob) * 0.7;
+        c.wr.rotation.z = flap;
+        c.wl.rotation.z = -flap;
       }
     },
   };

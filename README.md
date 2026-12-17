@@ -64,9 +64,16 @@ A HUD de jogo (calendário/relógio, retrato, corações, contador de arqueiros,
 
 - Cada arqueiro enxerga num **cone frontal de 120° e até 30 m**, bloqueado por troncos/rochas/ruínas e pelo relevo. Ficar **agachado** (`C`) reduz o alcance de detecção para ~55% e deixa o status **Furtivo**; os cones de visão ficam visíveis no chão enquanto você está furtivo e sempre no mapa (`Tab`).
 - O mapa mostra trilhas, água, os seis locais numerados, sua posição/orientação, os arqueiros e seus cones. `Tab` abre e fecha; o jogo fica congelado enquanto o mapa está aberto.
+- O **minimapa de papel** no canto inferior direito mostra a mesma região, sua seta, os arqueiros, os seis locais e os **cones de visão com o alcance real** (que encolhem quando você agacha). A borda fica vermelha quando você é visto.
 - Tiro na **cabeça do inimigo** dobra o dano (100 em vez de 50 — mata de um tiro). Flecha inimiga na **cabeça do jogador** tira **2 corações**.
-- Se o tiro que derruba um inimigo for na cabeça, entra uma **câmera lenta cinematográfica** que segue a flecha até o impacto, com barras de letterbox e HUD oculta.
+- A **killcam** só começa depois que a colisão da flecha com a cabeça é confirmada; então o jogo reproduz o último trecho do voo em câmera lenta, seguindo a flecha até o impacto (letterbox, HUD oculta). Não há mais previsão que disparava a câmera em tiros errados.
 - A HUD in-game está **1,5× maior** e os textos de tutorial/contagem durante o jogo foram removidos para não poluir a tela; os avisos ficam no mapa e no menu "Como jogar".
+
+## Inimigos, noite e som
+
+- Os arqueiros inimigos agora são as **lontras arqueiras** de `otter_rigged.glb` (malha decimada em ~8 mil triângulos, textura 512 px, 23 ossos e clipes reaproveitados de Idle/Walk/Jog/Sprint). A animação de mira foi refeita: a mão direita estende e segura o arco, a esquerda leva a flecha ao nock e a puxa junto com a corda.
+- O vale ficou mais sombrio: céu crepuscular mais fundo com estrelas, névoa mais fechada, luz mais fria/baixa e uma revoada de corvos circulando.
+- Nova trilha: **piano de terror** no menu, **drone de suspense** explorando e **ambiente de pesadelo** em combate. Sons novos para encaixar a flecha, puxar o arco, disparar, flecha passando no ar, impacto e um estalo especial de **headshot** (arquivos em `assets/audio/`).
 
 Objetivo: derrotar os **6 arqueiros** espalhados pelo vale. Você tem **5 corações** e vence ao derrubar todos.
 
@@ -75,7 +82,7 @@ Objetivo: derrotar os **6 arqueiros** espalhados pelo vale. Você tem **5 coraç
 - [`index.html`](./index.html) — o jogo completo (Three.js, fontes, áudio e o modelo do arqueiro embutidos).
 - [`PROMPT.md`](./PROMPT.md) — o prompt reutilizável para pedir este jogo.
 - `src/` — código-fonte dividido em módulos (mundo, personagens, áudio, lógica e pós-processamento PS1).
-- `assets/` — áudio, imagens de referência/HUD e os modelos do arqueiro: `archer.glb` (malha estática) e `archer_rigged.glb` (rigado com esqueleto de 23 ossos e clipes Idle/Walk/Jog/Sprint/Aim_Start/Aim_Draw).
+- `assets/` — áudio, imagens de referência/HUD e os modelos: `archer.glb` (malha estática), `archer_rigged.glb` (jogador rigado com 23 ossos) e `otter_rigged.glb` (inimigos lontra, com o mesmo conjunto de clipes).
 - `build.mjs` — gera o `index.html` a partir de `src/`.
 - `tests/smoke.mjs` — teste de fumaça no Chrome headless.
 

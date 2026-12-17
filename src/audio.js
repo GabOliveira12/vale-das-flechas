@@ -1,14 +1,22 @@
 const ASSETS = {
   music: {
-    regular: { src: 'assets/audio/music_regular.mp3', vol: 0.5 },
-    battle: { src: 'assets/audio/music_battle.mp3', vol: 0.55 },
+    menu: { src: 'assets/audio/music_menu_haunted.mp3', vol: 0.55 },
+    regular: { src: 'assets/audio/music_dread_drone.mp3', vol: 0.42 },
+    battle: { src: 'assets/audio/music_battle_nightmare.mp3', vol: 0.5 },
   },
   ambient: {
-    wind: { src: 'assets/audio/ambient_wind.mp3', vol: 0.16 },
-    birds: { src: 'assets/audio/ambient_birds.mp3', vol: 0.12 },
-    crickets: { src: 'assets/audio/ambient_crickets.mp3', vol: 0.14 },
+    wind: { src: 'assets/audio/ambient_wind.mp3', vol: 0.2 },
+    birds: { src: 'assets/audio/ambient_birds.mp3', vol: 0.035 },
+    crickets: { src: 'assets/audio/ambient_crickets.mp3', vol: 0.06 },
   },
   sfx: {
+    bow_nock: 'assets/audio/sfx_bow_nock.mp3',
+    bow_draw: 'assets/audio/sfx_bow_draw.mp3',
+    arrow_shoot: 'assets/audio/sfx_arrow_shoot.mp3',
+    arrow_enemy_shoot: 'assets/audio/sfx_arrow_enemy_shoot.mp3',
+    arrow_flyby: 'assets/audio/sfx_arrow_flyby.mp3',
+    arrow_hit: 'assets/audio/sfx_arrow_hit.mp3',
+    headshot: 'assets/audio/sfx_headshot.mp3',
     step_grass_1: 'assets/audio/step_grass_1.mp3',
     step_grass_2: 'assets/audio/step_grass_2.mp3',
     step_grass_3: 'assets/audio/step_grass_3.mp3',
@@ -66,9 +74,11 @@ export class AudioEngine {
     this.noiseBuf = null;
     this.enabled = true;
     this.pools = {};
-    this.music = { regular: null, battle: null };
+    this.music = { menu: null, regular: null, battle: null };
     this.ambient = { wind: null, birds: null, crickets: null };
     this.combat = false;
+    this.menu = false;
+    this.musicMenuLevel = 0;
     this.musicRegularLevel = 0;
     this.musicBattleLevel = 0;
   }
@@ -102,6 +112,7 @@ export class AudioEngine {
   }
 
   buildLoops() {
+    this.music.menu = makeLoop(ASSETS.music.menu.src);
     this.music.regular = makeLoop(ASSETS.music.regular.src);
     this.music.battle = makeLoop(ASSETS.music.battle.src);
     this.ambient.wind = makeLoop(ASSETS.ambient.wind.src);
@@ -111,6 +122,7 @@ export class AudioEngine {
     const start = (el) => {
       if (el) el.play().catch(() => {});
     };
+    start(this.music.menu);
     start(this.music.regular);
     start(this.music.battle);
     start(this.ambient.wind);
@@ -136,12 +148,17 @@ export class AudioEngine {
     this.combat = on;
   }
 
+  setMenu(on) {
+    this.menu = on;
+  }
+
   setElVol(el, v) {
     if (el) el.volume = Math.max(0, Math.min(1, v));
   }
 
   applyLoopVolumes() {
     const on = this.enabled;
+    this.setElVol(this.music.menu, on ? this.musicMenuLevel : 0);
     this.setElVol(this.music.regular, on ? this.musicRegularLevel : 0);
     this.setElVol(this.music.battle, on ? this.musicBattleLevel : 0);
     this.setElVol(this.ambient.wind, on ? ASSETS.ambient.wind.vol : 0);
@@ -150,10 +167,12 @@ export class AudioEngine {
   }
 
   updateAmbient(time, dt = 0.016) {
-    if (!this.music.regular || !this.music.battle) return;
-    const targetRegular = this.combat ? 0 : ASSETS.music.regular.vol;
-    const targetBattle = this.combat ? ASSETS.music.battle.vol : 0;
+    if (!this.music.regular || !this.music.battle || !this.music.menu) return;
+    const targetMenu = this.menu ? ASSETS.music.menu.vol : 0;
+    const targetRegular = !this.menu && !this.combat ? ASSETS.music.regular.vol : 0;
+    const targetBattle = !this.menu && this.combat ? ASSETS.music.battle.vol : 0;
     const k = 1 - Math.exp(-dt * 2.2);
+    this.musicMenuLevel += (targetMenu - this.musicMenuLevel) * k;
     this.musicRegularLevel += (targetRegular - this.musicRegularLevel) * k;
     this.musicBattleLevel += (targetBattle - this.musicBattleLevel) * k;
     this.applyLoopVolumes();
@@ -200,30 +219,35 @@ export class AudioEngine {
   }
 
   shoot(vol = 1) {
+    if (this.playBuffer('arrow_shoot', 0.9 * vol, 0.96 + Math.random() * 0.08)) return;
     this.noise({ dur: 0.12, vol: 0.2 * vol, freq: 2600, q: 0.6 });
     this.tone({ freq: 190, end: 90, type: 'sine', dur: 0.12, vol: 0.15 * vol });
   }
 
   enemyShoot(vol = 1) {
+    if (this.playBuffer('arrow_enemy_shoot', 0.7 * vol, 0.9 + Math.random() * 0.1)) return;
     this.noise({ dur: 0.14, vol: 0.14 * vol, freq: 1600, q: 0.7 });
     this.tone({ freq: 130, end: 70, type: 'triangle', dur: 0.16, vol: 0.13 * vol });
   }
 
+  arrowFlyby(vol = 1) {
+    this.playBuffer('arrow_flyby', 0.55 * vol, 0.94 + Math.random() * 0.1);
+  }
+
   hit(vol = 1) {
-    if (this.playBuffer('hit_wood', 0.8 * vol, 0.95 + Math.random() * 0.15)) {
-      /* usa o arquivo */
-    } else {
-      this.noise({ dur: 0.05, vol: 0.12 * vol, freq: 4200, q: 1 });
-    }
-    this.tone({ freq: 840, end: 340, type: 'triangle', dur: 0.08, vol: 0.12 * vol });
+    if (this.playBuffer('arrow_hit', 0.9 * vol, 0.94 + Math.random() * 0.12)) return;
+    this.noise({ dur: 0.05, vol: 0.12 * vol, freq: 4200, q: 1 });
+  }
+
+  headshot(vol = 1) {
+    if (!this.playBuffer('headshot', 0.95 * vol, 0.97 + Math.random() * 0.05)) this.hit(vol);
   }
 
   hurt() {
-    if (this.playBuffer('hit_brick', 0.75, 0.95 + Math.random() * 0.1)) {
-      /* usa o arquivo */
+    if (!this.playBuffer('arrow_hit', 0.9, 0.78)) {
+      this.noise({ dur: 0.16, vol: 0.15, freq: 420, q: 0.8 });
     }
-    this.tone({ freq: 130, end: 60, type: 'sawtooth', dur: 0.28, vol: 0.2 });
-    this.noise({ dur: 0.16, vol: 0.15, freq: 420, q: 0.8 });
+    this.tone({ freq: 130, end: 60, type: 'sawtooth', dur: 0.28, vol: 0.16 });
   }
 
   alert(vol = 1) {
@@ -232,10 +256,9 @@ export class AudioEngine {
   }
 
   kill() {
-    this.tone({ freq: 392, end: 392, type: 'triangle', dur: 0.16, vol: 0.2 });
-    this.tone({ freq: 523, end: 523, type: 'triangle', dur: 0.16, vol: 0.2, delay: 0.1 });
-    this.tone({ freq: 659, end: 659, type: 'triangle', dur: 0.24, vol: 0.2, delay: 0.2 });
-    this.noise({ dur: 0.3, vol: 0.1, freq: 900, q: 0.5 });
+    this.tone({ freq: 150, end: 52, type: 'sawtooth', dur: 0.42, vol: 0.16 });
+    this.tone({ freq: 92, end: 58, type: 'sine', dur: 0.5, vol: 0.15, delay: 0.04 });
+    this.noise({ dur: 0.36, vol: 0.06, freq: 280, q: 0.5 });
   }
 
   step(surface = 'grass', vol = 1) {
@@ -260,8 +283,13 @@ export class AudioEngine {
     this.noise({ dur: 0.2, vol: 0.14, freq: 1200, q: 0.5 });
   }
 
-  draw() {
-    this.noise({ dur: 0.05, vol: 0.05, freq: 900, q: 8, type: 'bandpass' });
+  draw(vol = 1) {
+    if (!this.playBuffer('bow_nock', 0.45 * vol, 0.97 + Math.random() * 0.06)) {
+      this.noise({ dur: 0.05, vol: 0.05 * vol, freq: 900, q: 8, type: 'bandpass' });
+      return;
+    }
+    // o som de puxar a corda vem em seguida, depois do encaixe da flecha
+    setTimeout(() => this.playBuffer('bow_draw', 0.62 * vol, 0.96 + Math.random() * 0.08), 95);
   }
 
   shove() {
