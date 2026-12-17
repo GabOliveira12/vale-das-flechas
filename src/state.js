@@ -1,0 +1,49 @@
+// Estado compartilhado entre os módulos do jogo.
+// Aqui ficam os objetos mutáveis que mais de um módulo precisa enxergar sem
+// precisar importar o game.js (o que criaria dependências circulares).
+
+// Progresso da partida (menu, playing, map, killcam, paused, won, lost...).
+export const state = {
+  mode: 'menu',
+  time: 0,
+  playTime: 0,
+  endTimer: 0,
+  endKind: null,
+  shots: 0,
+  hits: 0,
+  kills: 0,
+  firstDrawTipShown: false,
+};
+
+// Entidades e coleções vivas do jogo.
+export const enemies = [];
+export const arrows = [];
+export const particles = [];
+export const arrowPickups = [];
+
+// Entrada: teclas seguradas e o último estado lido do gamepad.
+export const keys = new Set();
+export const gamepad = {
+  connected: false,
+  moveX: 0,
+  moveY: 0,
+  lookX: 0,
+  lookY: 0,
+  jumpHeld: false,
+  crouchHeld: false,
+  swallowA: false,
+  prev: {},
+};
+
+// Objetos criados uma vez pelo game.js/render e consumidos pelos módulos.
+// (player só existe depois do init; os módulos leem shared.player na hora
+// em que rodam, nunca no topo do arquivo.)
+export const shared = {
+  scene: null,
+  camera: null,
+  renderer: null,
+  world: null,
+  verticalWorld: null,
+  audio: null,
+  player: null,
+};

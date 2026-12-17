@@ -24,6 +24,7 @@ import { createVerticalWorld, highestSurfaceAt, surfaceYAt } from './vertical.js
 import { createArcher, animateArcher, setNockedVisible, flashCharacter, setArcherTemplate, setEnemyTemplate } from './character.js';
 import { AudioEngine } from './audio.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { state, enemies, arrows, particles, arrowPickups, keys, gamepad, shared } from './state.js';
 
 const FORWARD = new THREE.Vector3(0, 0, 1);
 const DETECT_RANGE = 15;
@@ -80,10 +81,13 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.13;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+shared.renderer = renderer;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, 700);
 camera.position.set(0, 16, 42);
+shared.scene = scene;
+shared.camera = camera;
 
 // ---- Pós-processamento PS1 (baixa resolução + dither + grão) ------------
 const psTarget = new THREE.WebGLRenderTarget(1, 1, {
@@ -179,6 +183,9 @@ const world = createWorld(scene);
 const verticalWorld = createVerticalWorld(scene, world);
 if (scene.fog) { scene.fog.near = 28; scene.fog.far = 140; }
 const audio = new AudioEngine();
+shared.world = world;
+shared.verticalWorld = verticalWorld;
+shared.audio = audio;
 
 const STEP_UP_HEIGHT = 0.62;
 const STEP_DOWN_HEIGHT = 0.9;
@@ -241,18 +248,7 @@ function colliderActiveAtY(c, y) {
   return y >= c.y0 && y <= c.y1;
 }
 
-// ---- Estado -------------------------------------------------------------
-const state = {
-  mode: 'menu',
-  time: 0,
-  playTime: 0,
-  endTimer: 0,
-  endKind: null,
-  shots: 0,
-  hits: 0,
-  kills: 0,
-  firstDrawTipShown: false,
-};
+// ---- Estado (definido em state.js) ----------------------------------------
 
 // Câmera (terceira pessoa orbitável).
 let camYaw = Math.PI;
@@ -270,29 +266,13 @@ let pointerLockFailed = false;
 let debugCam = null;
 let killCam = null;
 
-// Input.
-const keys = new Set();
-const gamepad = {
-  connected: false,
-  moveX: 0,
-  moveY: 0,
-  lookX: 0,
-  lookY: 0,
-  jumpHeld: false,
-  crouchHeld: false,
-  swallowA: false,
-  prev: {},
-};
+// Input (teclas/gamepad vêm de state.js).
 // Só aceita analógico de controle depois de um botão dele. Um Pro Controller
 // conectado "parado" (com drift) não pode mais empurrar o jogador sozinho.
 let lastInput = 'keyboard';
 
-// Entidades.
-const enemies = [];
+// Entidades (enemies/arrows/particles/arrowPickups vêm de state.js).
 let player = null;
-const arrows = [];
-const particles = [];
-const arrowPickups = [];
 
 // ---- Flechas -------------------------------------------------------------
 const ARROW_GEO = (() => {
@@ -3858,6 +3838,7 @@ function updateChargeBar() {
 function init() {
   initPs1Fx();
   player = new Player();
+  shared.player = player;
   ARCHER_SPAWNS.forEach((s, i) => enemies.push(new Archer(s, i)));
   verticalWorld.enemySpawns.forEach((s, i) => enemies.push(new Archer(s, ARCHER_SPAWNS.length + i)));
   updateHUD();

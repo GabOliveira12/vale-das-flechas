@@ -40632,6 +40632,44 @@ void main() {
     });
   }
 
+  // src/state.js
+  var state = {
+    mode: "menu",
+    time: 0,
+    playTime: 0,
+    endTimer: 0,
+    endKind: null,
+    shots: 0,
+    hits: 0,
+    kills: 0,
+    firstDrawTipShown: false
+  };
+  var enemies = [];
+  var arrows = [];
+  var particles = [];
+  var arrowPickups = [];
+  var keys = /* @__PURE__ */ new Set();
+  var gamepad = {
+    connected: false,
+    moveX: 0,
+    moveY: 0,
+    lookX: 0,
+    lookY: 0,
+    jumpHeld: false,
+    crouchHeld: false,
+    swallowA: false,
+    prev: {}
+  };
+  var shared = {
+    scene: null,
+    camera: null,
+    renderer: null,
+    world: null,
+    verticalWorld: null,
+    audio: null,
+    player: null
+  };
+
   // src/game.js
   var FORWARD = new Vector3(0, 0, 1);
   var DETECT_RANGE = 15;
@@ -40682,9 +40720,12 @@ void main() {
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.13;
   renderer.outputColorSpace = SRGBColorSpace;
+  shared.renderer = renderer;
   var scene = new Scene();
   var camera = new PerspectiveCamera(BASE_FOV, 1, 0.1, 700);
   camera.position.set(0, 16, 42);
+  shared.scene = scene;
+  shared.camera = camera;
   var psTarget = new WebGLRenderTarget(1, 1, {
     minFilter: NearestFilter,
     magFilter: NearestFilter,
@@ -40783,6 +40824,9 @@ void main() {
     scene.fog.far = 140;
   }
   var audio = new AudioEngine();
+  shared.world = world;
+  shared.verticalWorld = verticalWorld;
+  shared.audio = audio;
   var STEP_UP_HEIGHT = 0.62;
   var STEP_DOWN_HEIGHT = 0.9;
   function supportHeightAt(x, z, maxY) {
@@ -40833,17 +40877,6 @@ void main() {
     }
     return y >= c.y0 && y <= c.y1;
   }
-  var state = {
-    mode: "menu",
-    time: 0,
-    playTime: 0,
-    endTimer: 0,
-    endKind: null,
-    shots: 0,
-    hits: 0,
-    kills: 0,
-    firstDrawTipShown: false
-  };
   var camYaw = Math.PI;
   var camPitch = 0.28;
   var camDistBase = 4.3;
@@ -40856,24 +40889,8 @@ void main() {
   var pointerLockFailed = false;
   var debugCam = null;
   var killCam = null;
-  var keys = /* @__PURE__ */ new Set();
-  var gamepad = {
-    connected: false,
-    moveX: 0,
-    moveY: 0,
-    lookX: 0,
-    lookY: 0,
-    jumpHeld: false,
-    crouchHeld: false,
-    swallowA: false,
-    prev: {}
-  };
   var lastInput = "keyboard";
-  var enemies = [];
   var player = null;
-  var arrows = [];
-  var particles = [];
-  var arrowPickups = [];
   var ARROW_GEO = (() => {
     const shaft = new CylinderGeometry(0.02, 0.02, 0.7, 5);
     const tip = new ConeGeometry(0.05, 0.16, 4);
@@ -44159,6 +44176,7 @@ void main() {
   function init() {
     initPs1Fx();
     player = new Player();
+    shared.player = player;
     ARCHER_SPAWNS.forEach((s, i) => enemies.push(new Archer(s, i)));
     verticalWorld.enemySpawns.forEach((s, i) => enemies.push(new Archer(s, ARCHER_SPAWNS.length + i)));
     updateHUD();
