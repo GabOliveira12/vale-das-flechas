@@ -18,16 +18,26 @@ import {
   damp,
   dampAngle,
   angleDelta,
+  FORWARD,
+  MAX_CHARGE,
+  CHARGE_MIN_SPEED,
+  CHARGE_MAX_SPEED,
+  ARROW_GRAVITY,
 } from './config.js';
 import { createWorld } from './world.js';
 import { createVerticalWorld, highestSurfaceAt, surfaceYAt } from './vertical.js';
 import { createArcher, animateArcher, setNockedVisible, flashCharacter, setArcherTemplate, setEnemyTemplate } from './character.js';
 import { AudioEngine } from './audio.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { state, enemies, arrows, particles, arrowPickups, keys, gamepad, shared } from './state.js';
+import { state, enemies, arrows, particles, arrowPickups, keys, gamepad, shared, hooks } from './state.js';
 import { spawnBurst, spawnLeafBurst, updateParticles } from './particles.js';
+import { spawnArrow, updateArrows, releaseArrow, removeArrow, updateTrail, raySphere, dropArrowPickup, clearArrowPickups, updateArrowPickups, solveBallistic, spatialVolume } from './arrows.js';
 
-const FORWARD = new THREE.Vector3(0, 0, 1);
+// Ligações usadas por arrows.js sem criar import circular.
+hooks.hitmarker = hitmarker;
+hooks.startHeadshotReplay = startHeadshotReplay;
+hooks.supportHeightAt = supportHeightAt;
+
 const DETECT_RANGE = 15;
 const VISION_HALF_ANGLE = Math.PI / 3;
 const VISION_CROUCH_FACTOR = 0.55;
@@ -35,10 +45,6 @@ const VISION_NEAR = 2.2;
 const CROUCH_SPEED_FACTOR = 0.55;
 const LEASH_RANGE = 24;
 const PLAYER_RADIUS = 0.42;
-const MAX_CHARGE = 0.7;
-const CHARGE_MIN_SPEED = 24;
-const CHARGE_MAX_SPEED = 64;
-const ARROW_GRAVITY = 8.0;
 const SHOVE_RANGE = 2.6;
 const SHOVE_COOLDOWN = 0.6;
 const SHOVE_STRENGTH = 5.5;
@@ -266,6 +272,7 @@ let locked = false;
 let pointerLockFailed = false;
 let debugCam = null;
 let killCam = null;
+Object.defineProperty(shared, 'killCam', { get: () => killCam, set: (v) => { killCam = v; }, configurable: true });
 
 // Input (teclas/gamepad vêm de state.js).
 // Só aceita analógico de controle depois de um botão dele. Um Pro Controller
@@ -274,242 +281,6 @@ let lastInput = 'keyboard';
 
 // Entidades (enemies/arrows/particles/arrowPickups vêm de state.js).
 let player = null;
-
-// ---- Flechas -------------------------------------------------------------
-const ARROW_GEO = (() => {
-  const shaft = new THREE.CylinderGeometry(0.02, 0.02, 0.7, 5);
-  const tip = new THREE.ConeGeometry(0.05, 0.16, 4);
-  const fletch = new THREE.BoxGeometry(0.06, 0.14, 0.012);
-  return { shaft, tip, fletch };
-})();
-
-function makeArrowMaterials(palette) {
-  return {
-    shaft: new THREE.MeshStandardMaterial({ color: palette.arrow, roughness: 0.6 }),
-    tip: new THREE.MeshStandardMaterial({ color: palette.arrowTip, roughness: 0.3, metalness: 0.4 }),
-    fletch: new THREE.MeshStandardMaterial({ color: palette.fletch, roughness: 0.8 }),
-    glow: new THREE.MeshBasicMaterial({ color: palette.eyeGlow, transparent: true, opacity: 0.85 }),
-  };
-}
-
-const PLAYER_ARROW_MAT = makeArrowMaterials({
-  arrow: 0xd9c79d,
-  arrowTip: 0xcdd6dc,
-  fletch: 0xece3cb,
-  eyeGlow: 0xfff3c0,
-});
-const ENEMY_ARROW_MAT = makeArrowMaterials({
-  arrow: 0x6b4630,
-  arrowTip: 0xc9ccd0,
-  fletch: 0x8c3224,
-  eyeGlow: 0xff8a3c,
-});
-
-function createArrowMesh(owner) {
-  const mats = owner === 'player' ? PLAYER_ARROW_MAT : ENEMY_ARROW_MAT;
-  const g = new THREE.Group();
-  const shaft = new THREE.Mesh(ARROW_GEO.shaft, mats.shaft);
-  shaft.rotation.x = Math.PI / 2;
-  shaft.position.z = 0.05;
-  g.add(shaft);
-  const tip = new THREE.Mesh(ARROW_GEO.tip, mats.tip);
-  tip.rotation.x = Math.PI / 2;
-  tip.position.z = 0.46;
-  g.add(tip);
-  const fl1 = new THREE.Mesh(ARROW_GEO.fletch, mats.fletch);
-  fl1.position.set(0.05, 0, -0.28);
-  g.add(fl1);
-  const fl2 = new THREE.Mesh(ARROW_GEO.fletch, mats.fletch);
-  fl2.position.set(-0.05, 0, -0.28);
-  fl2.rotation.y = Math.PI / 2;
-  g.add(fl2);
-  const glow = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 5), mats.glow);
-  glow.position.z = 0.5;
-  g.add(glow);
-  return g;
-}
-
-function makeTrail(color) {
-  const N = 6;
-  const geo = new THREE.BufferGeometry();
-  const pos = new Float32Array(N * 3);
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending });
-  const line = new THREE.Line(geo, mat);
-  line.frustumCulled = false;
-  return { line, pos, N, history: [] };
-}
-
-// ---- Flechas coletáveis (drop dos inimigos / monte nas casas) ------------
-const PICKUP_HALO_GEO = new THREE.RingGeometry(0.36, 0.5, 18);
-const PICKUP_HALO_MAT = new THREE.MeshBasicMaterial({ color: 0xffd275, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
-
-function dropArrowPickup(x, floorY, z, amount = 1, source = 'enemy') {
-  const y = supportHeightAt(x, z, floorY + 0.45);
-  const g = new THREE.Group();
-  g.position.set(x, y + 0.05, z);
-  const shown = Math.min(4, Math.max(1, amount));
-  for (let i = 0; i < shown; i++) {
-    const a = createArrowMesh('player');
-    a.rotation.y = (i / shown) * Math.PI * 2 + 0.4;
-    a.rotation.x = -0.08;
-    a.position.x = Math.sin(a.rotation.y) * 0.12;
-    a.position.z = Math.cos(a.rotation.y) * 0.12;
-    a.scale.setScalar(amount > 1 ? 1.05 : 1.25);
-    g.add(a);
-  }
-  const halo = new THREE.Mesh(PICKUP_HALO_GEO, PICKUP_HALO_MAT);
-  halo.rotation.x = -Math.PI / 2;
-  halo.position.y = -0.01;
-  g.add(halo);
-  // pequeno brilho no centro: fica legível mesmo no escuro do vale
-  const glint = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), new THREE.MeshBasicMaterial({ color: 0xffe6a0 }));
-  glint.position.y = 0.22;
-  g.add(glint);
-  g.userData.halo = halo;
-  g.userData.glint = glint;
-  scene.add(g);
-  arrowPickups.push({
-    group: g, x, z, baseY: y + 0.05, amount, source,
-    phase: Math.random() * Math.PI * 2, age: 0,
-  });
-}
-
-function removeArrowPickup(i) {
-  const p = arrowPickups[i];
-  scene.remove(p.group);
-  arrowPickups.splice(i, 1);
-}
-
-function clearArrowPickups() {
-  for (let i = arrowPickups.length - 1; i >= 0; i--) removeArrowPickup(i);
-}
-
-function updateArrowPickups(dt, time) {
-  for (let i = arrowPickups.length - 1; i >= 0; i--) {
-    const p = arrowPickups[i];
-    p.age += dt;
-    p.group.rotation.y += dt * 0.7;
-    p.group.position.y = p.baseY + Math.sin(time * 2.1 + p.phase) * 0.055;
-    const halo = p.group.userData.halo;
-    if (halo) halo.scale.setScalar(0.92 + Math.sin(time * 3 + p.phase) * 0.1);
-    const glint = p.group.userData.glint;
-    if (glint) { glint.position.y = 0.22 + Math.sin(time * 2.6 + p.phase) * 0.035; glint.rotation.y += dt * 2; }
-    if (!player || player.dead) continue;
-    const dx = p.x - player.pos.x, dz = p.z - player.pos.z;
-    const dy = p.baseY - player.pos.y;
-    if (dx * dx + dz * dz < 1.22 * 1.22 && Math.abs(dy) < 1.85) {
-      player.arrows += p.amount;
-      audio.pickupArrow();
-      spawnBurst(new THREE.Vector3(p.x, p.baseY + 0.2, p.z), [0xffe09a, 0xfff3c0, 0xd7a94e], 7, { speed: 1.8, gravity: -3.5, life: 0.45 });
-      hudState.ammoFlashAt = performance.now();
-      removeArrowPickup(i);
-    }
-  }
-}
-
-function spawnArrow(owner, origin, dir, speed, gravity, damage, source) {
-  const mesh = createArrowMesh(owner);
-  mesh.position.copy(origin);
-  mesh.quaternion.setFromUnitVectors(FORWARD, dir);
-  scene.add(mesh);
-  const trail = makeTrail(owner === 'player' ? 0xfff3c0 : 0xff8a3c);
-  trail.history = [origin.clone()];
-  scene.add(trail.line);
-  arrows.push({ owner, mesh, trail, vel: dir.clone().multiplyScalar(speed), gravity, damage, source, life: 5, stuck: false, stuckT: 0, path: [origin.clone()], age: 0, flybyPlayed: false });
-}
-
-function updateTrail(a) {
-  const t = a.trail;
-  t.history.unshift(a.mesh.position.clone());
-  if (t.history.length > t.N) t.history.pop();
-  const last = t.history[t.history.length - 1];
-  for (let i = 0; i < t.N; i++) {
-    const p = t.history[i] || last;
-    t.pos[i * 3] = p.x;
-    t.pos[i * 3 + 1] = p.y;
-    t.pos[i * 3 + 2] = p.z;
-  }
-  t.line.geometry.attributes.position.needsUpdate = true;
-}
-
-function removeArrow(a) {
-  if (killCam && killCam.arrow === a) killCam = null;
-  scene.remove(a.mesh);
-  scene.remove(a.trail.line);
-  a.trail.line.geometry.dispose();
-  a.trail.line.material.dispose();
-}
-
-function solveBallistic(origin, target, speed, gravity) {
-  const dx = target.x - origin.x;
-  const dy = target.y - origin.y;
-  const dz = target.z - origin.z;
-  const d = Math.hypot(dx, dz);
-  if (d < 0.001) return new THREE.Vector3(0, 1, 0);
-  const dir = new THREE.Vector3(dx / d, 0, dz / d);
-  const disc = speed * speed * speed * speed - gravity * (gravity * d * d + 2 * dy * speed * speed);
-  if (disc < 0) {
-    return new THREE.Vector3(dx, dy, dz).normalize();
-  }
-  const tan = (speed * speed - Math.sqrt(disc)) / (gravity * d);
-  const cos = 1 / Math.sqrt(1 + tan * tan);
-  const sin = tan * cos;
-  return dir.multiplyScalar(cos).add(new THREE.Vector3(0, sin, 0)).normalize();
-}
-
-function segmentHitsSphere(a, b, center, radius) {
-  const abx = b.x - a.x;
-  const aby = b.y - a.y;
-  const abz = b.z - a.z;
-  const len2 = abx * abx + aby * aby + abz * abz || 1;
-  const t = clamp(((center.x - a.x) * abx + (center.y - a.y) * aby + (center.z - a.z) * abz) / len2, 0, 1);
-  const cx = a.x + abx * t - center.x;
-  const cy = a.y + aby * t - center.y;
-  const cz = a.z + abz * t - center.z;
-  return cx * cx + cy * cy + cz * cz <= radius * radius;
-}
-
-function arrowHitsCharacter(prev, next, pos, torsoY, torsoR, headY, headR) {
-  const head = new THREE.Vector3(pos.x, pos.y + headY, pos.z);
-  if (segmentHitsSphere(prev, next, head, headR)) return { hit: true, head: true };
-  const torso = new THREE.Vector3(pos.x, pos.y + torsoY, pos.z);
-  if (segmentHitsSphere(prev, next, torso, torsoR)) return { hit: true, head: false };
-  return { hit: false, head: false };
-}
-
-function computeAimDistance(origin, dir) {
-  let best = 70;
-  for (let t = 2; t <= 70; t += 0.5) {
-    const p = new THREE.Vector3().copy(origin).addScaledVector(dir, t);
-    if (p.y <= surfaceHeight(p.x, p.z) + 0.05) {
-      best = t;
-      break;
-    }
-  }
-  for (const e of enemies) {
-    if (!e.alive) continue;
-    const p = e.pos;
-    for (const [oy, r] of [[1.2, 0.55], [1.9, 0.38]]) {
-      const c = new THREE.Vector3(p.x, p.y + oy, p.z);
-      const t = raySphere(origin, dir, c, r);
-      if (t > 0 && t < best) best = t;
-    }
-  }
-  return best;
-}
-
-function raySphere(origin, dir, center, radius) {
-  const ox = origin.x - center.x;
-  const oy = origin.y - center.y;
-  const oz = origin.z - center.z;
-  const b = ox * dir.x + oy * dir.y + oz * dir.z;
-  const c = ox * ox + oy * oy + oz * oz - radius * radius;
-  const disc = b * b - c;
-  if (disc < 0) return -1;
-  const t = -b - Math.sqrt(disc);
-  return t > 0 ? t : -1;
-}
 
 // ---- Jogador -------------------------------------------------------------
 class Player {
@@ -1622,9 +1393,6 @@ function resolveEnemy(e, prevX, prevZ) {
   }
 }
 
-function spatialVolume(dist) {
-  return clamp(1 - dist / 55, 0, 1);
-}
 
 // ---- Câmera --------------------------------------------------------------
 function updateCamera(dt, realDt) {
@@ -2922,28 +2690,6 @@ function drawHud() {
 }
 
 // ---- Tiros ---------------------------------------------------------------
-function releaseArrow() {
-  if (state.mode !== 'playing' || player.dead || player.fainted || player.gliding || state.endTimer > 0) return;
-  if (!player.charging) return;
-  if (player.arrows <= 0) { player.charging = false; player.charge = 0; return; }
-  player.arrows -= 1;
-  const ratio = clamp(player.charge / MAX_CHARGE, 0, 1);
-  const speed = lerp(CHARGE_MIN_SPEED, CHARGE_MAX_SPEED, ratio);
-  player.charging = false;
-  player.charge = 0;
-  player.cooldown = 0.35;
-  player.recoilTimer = 0.7;
-  state.shots++;
-  audio.shoot(0.7 + ratio * 0.4);
-
-  const origin = player.bowWorldPosition(new THREE.Vector3());
-  const aimDir = new THREE.Vector3();
-  camera.getWorldDirection(aimDir);
-  const dist = computeAimDistance(camera.position, aimDir);
-  const aimPoint = camera.position.clone().addScaledVector(aimDir, dist);
-  const dir = aimPoint.sub(origin).normalize();
-  spawnArrow('player', origin, dir, speed, ARROW_GRAVITY, 50, null);
-}
 
 function tryShove() {
   if (state.mode !== 'playing' || player.dead || player.fainted || player.gliding || state.endTimer > 0) return;
@@ -2974,110 +2720,6 @@ function tryShove() {
   if (hitAny) addShake(0.18);
 }
 
-function updateArrows(dt) {
-  for (let i = arrows.length - 1; i >= 0; i--) {
-    const a = arrows[i];
-    if (a.stuck) {
-      a.stuckT -= dt;
-      if (a.stuckT <= 0) {
-        removeArrow(a);
-        arrows.splice(i, 1);
-      }
-      continue;
-    }
-    a.age = (a.age || 0) + dt;
-    if (!a.flybyPlayed) {
-      if (a.owner === 'player' && a.age > 0.06) {
-        audio.arrowFlyby(0.75);
-        a.flybyPlayed = true;
-      } else if (a.owner !== 'player') {
-        const pd = Math.hypot(player.pos.x - a.mesh.position.x, player.pos.z - a.mesh.position.z);
-        if (pd < 11) {
-          audio.arrowFlyby(spatialVolume(pd) * 0.85);
-          a.flybyPlayed = true;
-        }
-      }
-    }
-    const prev = a.mesh.position.clone();
-    a.vel.y -= a.gravity * dt;
-    const next = prev.clone().addScaledVector(a.vel, dt);
-    let hit = false;
-    let replayStarted = false;
-
-    if (a.owner === 'player') {
-      for (const e of enemies) {
-        if (!e.alive) continue;
-        const res = arrowHitsCharacter(prev, next, e.pos, 1.2, 0.55, 1.9, 0.38);
-        if (res.hit) {
-          const dmg = res.head ? 100 : 50; // dano dobrado na cabeça
-          if (res.head && e.hp <= dmg) {
-            // Colisão real na cabeça (e letal) confirmada: só agora a câmera lenta começa.
-            startHeadshotReplay(a, e, dmg, next);
-            arrows.splice(i, 1);
-            replayStarted = true;
-            break;
-          }
-          e.takeDamage(dmg, next, res.head);
-          state.hits++;
-          hitmarker();
-          hit = true;
-          break;
-        }
-      }
-    } else if (!player.dead && state.endTimer <= 0) {
-      const res = arrowHitsCharacter(prev, next, player.pos, 1.25, 0.6, 1.95, 0.42);
-      if (res.hit) {
-        player.takeHit(res.head ? 2 : 1);
-        hit = true;
-      }
-    }
-
-    if (replayStarted) continue;
-    if (hit) {
-      spawnBurst(next, a.owner === 'player' ? [0xffe07a, 0xfff3c0] : [0xff8a3c, 0xff4a2a], 6);
-      removeArrow(a);
-      arrows.splice(i, 1);
-      continue;
-    }
-
-    const sy = surfaceHeight(next.x, next.z);
-    if (next.y <= sy + 0.05) {
-      if (waterDepth(next.x, next.z) > 0.1) {
-        spawnBurst(new THREE.Vector3(next.x, sy + 0.1, next.z), [0x9ad8d0, 0xd8f0ee], 5, { gravity: -6, speed: 2.4 });
-      } else {
-        spawnBurst(new THREE.Vector3(next.x, sy + 0.05, next.z), [0xa89a72, 0x7b7462], 4, { gravity: -6, speed: 1.8 });
-      }
-      if (killCam && killCam.arrow === a) killCam = null;
-      a.stuck = true;
-      a.stuckT = 2.2;
-      a.mesh.position.copy(next);
-      a.mesh.position.y = sy + 0.04;
-      a.trail.line.visible = false;
-      continue;
-    }
-
-    if (Math.hypot(next.x, next.z) > PLAY_RADIUS + 4) {
-      removeArrow(a);
-      arrows.splice(i, 1);
-      continue;
-    }
-
-    a.life -= dt;
-    if (a.life <= 0) {
-      removeArrow(a);
-      arrows.splice(i, 1);
-      continue;
-    }
-
-    a.mesh.position.copy(next);
-    a.mesh.quaternion.setFromUnitVectors(FORWARD, a.vel.clone().normalize());
-    if (a.path) {
-      a.path.push(next.clone());
-      if (a.path.length > 90) a.path.shift();
-    }
-    updateTrail(a);
-  }
-}
 
 // ---- Fluxo de jogo -------------------------------------------------------
 function requestLock() {

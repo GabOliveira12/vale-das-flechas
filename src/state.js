@@ -47,3 +47,11 @@ export const shared = {
   audio: null,
   player: null,
 };
+
+// Callbacks que o game.js conecta depois (evitam o game importar um módulo
+// que, para funcionar, precisaria importar o game de volta).
+export const hooks = {
+  hitmarker: null,
+  startHeadshotReplay: null,
+  supportHeightAt: null,
+};
