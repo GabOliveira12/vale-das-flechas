@@ -65,4 +65,8 @@ export const hooks = {
   hitmarker: null,
   startHeadshotReplay: null,
   supportHeightAt: null,
+  canGrabGlider: null,
+  ladderAction: null,
+  drawWorldMap: null,
+  drawHudMinimap: null,
 };
