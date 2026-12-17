@@ -54,6 +54,8 @@ As telas de menu, pausa, vitória e derrota usam uma **resolução lógica fixa 
 
 O `#ps1-fx` (topo de tudo, `pointer-events: none`) aplica grão animado em `steps(15)` (~15 fps) e dither Bayer 4×4 por cima da HUD e das telas. O mundo é renderizado numa escala inteira (`max(2, round(altura/270))`) e os tiles do grão usam a mesma escala.
 
+A HUD de jogo (calendário/relógio, retrato, corações, contador de arqueiros, mira, barra de carga, hitmarker, avisos e dica) é desenhada em um **canvas 2D do tamanho do `psTarget`** e composta dentro do shader (`uniform tHud`, `CanvasTexture` com `NearestFilter`), depois do tonemapping/colorspace e antes do dither — então ela também recebe dither, paleta reduzida, grão e vinheta. Os menus continuam em HTML.
+
 Objetivo: derrotar os **6 arqueiros** espalhados pelo vale. Você tem **5 corações** e vence ao derrubar todos.
 
 ## Arquivos

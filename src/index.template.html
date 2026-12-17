@@ -13,43 +13,6 @@
 <body>
   <canvas id="game-canvas"></canvas>
 
-  <div id="hud" class="hidden">
-    <div class="hud-top">
-      <div class="hud-left">
-        <div class="hud-kicker">VALE DAS FLECHAS</div>
-        <div class="hud-score"><span>ARQUEIROS</span><strong id="enemy-count">0</strong><i>/ 6</i></div>
-        <button class="chip chip-mini" data-action="sound" title="Som (M)"><span class="chip-icon icon-sound"></span><span class="sound-label">SOM</span></button>
-      </div>
-      <div class="cozy-hud">
-        <div class="cozy-stack">
-          <div class="cozy-card">
-            <div class="cozy-row">
-              <div class="cozy-day"><span id="hud-weekday">Ter</span><b id="hud-date">16/12</b></div>
-              <span class="cozy-glyph icon-star" aria-hidden="true"></span>
-            </div>
-            <div class="cozy-clock" id="hud-clock">18:40</div>
-            <div class="cozy-weather"><span class="cozy-sun icon-sun"></span><span>ENTARDECER</span></div>
-          </div>
-          <div id="hearts" class="hearts cozy-hearts"></div>
-        </div>
-        <div class="cozy-avatar">
-          <div id="portrait" class="cozy-portrait">
-            <img src="assets/reference/portrait.png" alt="Rosto do arqueiro" draggable="false" />
-            <div id="portrait-flash"></div>
-          </div>
-          <div id="hud-status" class="cozy-status">Calmo</div>
-        </div>
-      </div>
-    </div>
-    <div id="reticle"><span class="ring"></span><span class="dot"></span></div>
-    <div id="charge-wrap"><div id="charge-fill"></div></div>
-    <div id="tip">Segure o botão direito para prender a respiração e carregar a flecha. Solte para atirar — se prender demais, você desmaia!</div>
-    <div id="toast" aria-live="polite"></div>
-    <div id="vignette"></div>
-    <div id="hitmarker"><span></span><span></span><span></span><span></span></div>
-    <div id="controls-hint">WASD mover · Mouse mirar · Segure dir. p/ armar · Solte p/ atirar · Clique esq. empurra · Shift dash · Espaço pular</div>
-  </div>
-
   <div id="overlay"></div>
 
   <div id="ps1-fx" aria-hidden="true">
@@ -57,6 +20,7 @@
     <div class="ps1-dither"></div>
   </div>
 
+  <script>window.__PORTRAIT_SRC = "data:image/png;base64,/*__PORTRAIT_B64__*/";</script>
   <script>window.__ARCHER_GLB_B64 = "/*__ARCHER_B64__*/";</script>
   <script>
     /*__BUNDLE__*/
