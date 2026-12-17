@@ -4,7 +4,7 @@ import {
   PLAYER_START, MAX_HEALTH, PLAY_RADIUS, MAX_CHARGE, FAINT_TIME, FAINT_DOWN_TIME,
   CROUCH_SPEED_FACTOR, PLAYER_RADIUS, DASH_SPEED, DASH_DURATION, DASH_COOLDOWN,
   STEP_UP_HEIGHT, STEP_DOWN_HEIGHT, clamp, damp, dampAngle, angleDelta,
-  playerGroundHeight, waterDepth,
+  playerGroundHeight, waterDepth, SHOVE_RANGE, SHOVE_COOLDOWN, SHOVE_STRENGTH,
 } from './config.js';
 import { state, enemies, keys, gamepad, shared, cameraState, hooks, inputState } from './state.js';
 import { createArcher, animateArcher, setNockedVisible, flashCharacter } from './character.js';
@@ -12,10 +12,37 @@ import { spawnBurst } from './particles.js';
 import { addShake } from './camera.js';
 import { updateHearts, flashPortrait, vignetteFlash } from './hud.js';
 
+// Halo quente que acompanha o jogador, no espírito de uma luz de Dark Souls.
+function makePlayerGlowTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255, 225, 175, 0.9)');
+  grad.addColorStop(0.35, 'rgba(255, 190, 110, 0.34)');
+  grad.addColorStop(1, 'rgba(255, 170, 80, 0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export class Player {
   constructor() {
     this.rig = createArcher({ enemy: false });
     shared.scene.add(this.rig.root);
+    // Luz suave presa ao jogador para revelar um pouco os cantos escuros.
+    this.glowLight = new THREE.PointLight(0xffc78a, 8.5, 15, 2);
+    this.glowLight.position.set(0, 1.45, 0.25);
+    this.rig.root.add(this.glowLight);
+    this.glowSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: makePlayerGlowTexture(), color: 0xffc78a, transparent: true,
+      opacity: 0.17, depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    this.glowSprite.position.set(0, 1.2, 0);
+    this.glowSprite.scale.set(3.8, 3.8, 1);
+    this.rig.root.add(this.glowSprite);
     this.pos = new THREE.Vector3();
     this.vel = new THREE.Vector3();
     this.velY = 0;
@@ -549,4 +576,33 @@ export function resolvePlayer(pos) {
     pos.x *= PLAY_RADIUS / r;
     pos.z *= PLAY_RADIUS / r;
   }
+}
+
+export function tryShove() {
+  if (state.mode !== 'playing' || shared.player.dead || shared.player.fainted || shared.player.gliding || state.endTimer > 0) return;
+  if (shared.player.shoveCooldown > 0) return;
+  shared.player.shoveCooldown = SHOVE_COOLDOWN;
+  shared.player.shoveTimer = 0.22;
+  shared.player.shoveAnimTimer = 0.55;
+  shared.audio.shove();
+
+  const fx = Math.sin(cameraState.camYaw);
+  const fz = Math.cos(cameraState.camYaw);
+  let hitAny = false;
+  for (const e of enemies) {
+    if (!e.alive) continue;
+    const dx = e.pos.x - shared.player.pos.x;
+    const dz = e.pos.z - shared.player.pos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > SHOVE_RANGE || Math.abs(e.pos.y - shared.player.pos.y) > 2.0) continue;
+    const fwd = (dx * fx + dz * fz) / (dist || 1);
+    if (fwd < 0.1) continue;
+    const nx = dx / (dist || 1);
+    const nz = dz / (dist || 1);
+    e.applyKnockback(nx * SHOVE_STRENGTH, nz * SHOVE_STRENGTH);
+    e.interruptDraw();
+    spawnBurst(new THREE.Vector3(e.pos.x, e.pos.y + 1.3, e.pos.z), [0xd8cbb2, 0x9a917c], 5, { speed: 2.2, gravity: -5 });
+    hitAny = true;
+  }
+  if (hitAny) addShake(0.18);
 }

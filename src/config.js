@@ -19,6 +19,9 @@ export const VISION_HALF_ANGLE = Math.PI / 3;
 export const VISION_CROUCH_FACTOR = 0.55;
 export const VISION_NEAR = 2.2;
 export const LEASH_RANGE = 24;
+export const SHOVE_RANGE = 2.6;
+export const SHOVE_COOLDOWN = 0.6;
+export const SHOVE_STRENGTH = 5.5;
 
 // Constantes de tiro/flechas (compartilhadas entre jogo, jogador e HUD).
 export const FORWARD = new THREE.Vector3(0, 0, 1);
@@ -29,7 +32,7 @@ export const ARROW_GRAVITY = 8.0;
 
 // Câmera em terceira pessoa.
 export const BASE_FOV = 58;
-export const MAX_ZOOM = 0.7;
+export const MAX_ZOOM = 0.52;
 export const CAM_SHOULDER = 1.0;
 export const camDistBase = 4.3;
 

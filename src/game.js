@@ -37,7 +37,7 @@ import {
   FAINT_DOWN_TIME,
 } from './config.js';
 import { createWorld } from './world.js';
-import { createVerticalWorld, highestSurfaceAt, surfaceYAt } from './vertical.js';
+import { createVerticalWorld } from './vertical.js';
 import { createArcher, animateArcher, setNockedVisible, flashCharacter, setArcherTemplate, setEnemyTemplate } from './character.js';
 import { AudioEngine } from './audio.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -48,9 +48,10 @@ import { updateCamera, startHeadshotReplay, updateKillCamReplay, updateSunlight,
 import { hudCanvas, hudCtx, hudTexture, hudState, updateHearts, flashPortrait, setHudDate, updateCozyHud, updateHUD, updateSoundLabels, showToast, showTutorialTip, hideTutorialTip, vignetteFlash, hitmarker, drawHud } from './hud.js';
 import { toggleMap } from './map.js';
 import { initInput, pollGamepad, requestLock, canGrabGlider, ladderAction } from './input.js';
-import { Player } from './player.js';
+import { Player, tryShove } from './player.js';
 import { Archer, enemyVisionRange } from './enemy.js';
 import { renderer, scene, camera, psTarget, postMaterial, renderPS1 } from './render-ps1.js';
+import { supportHeightAt, deckRimAt, activeHelixAt, colliderActiveAtY } from './collision.js';
 import { initPs1Fx, setPs1FxScale } from './ps1-fx.js';
 
 // Ligações usadas por arrows.js sem criar import circular.
@@ -71,9 +72,6 @@ hooks.tryShove = tryShove;
 hooks.triggerWin = triggerWin;
 hooks.enemyVisionRange = enemyVisionRange;
 
-const SHOVE_RANGE = 2.6;
-const SHOVE_COOLDOWN = 0.6;
-const SHOVE_STRENGTH = 5.5;
 const SLOW_MIN = 0.35;
 
 // ---- Elementos da interface --------------------------------------------
@@ -92,65 +90,6 @@ shared.world = world;
 shared.verticalWorld = verticalWorld;
 shared.audio = audio;
 
-// Altura de apoio: terreno/água do vale ou uma das superfícies verticais
-// (degraus, decks, pontes, pisos de casa) que não passe de maxY.
-function supportHeightAt(x, z, maxY) {
-  let best = playerGroundHeight(x, z);
-  const sy = highestSurfaceAt(verticalWorld.surfaces, x, z, maxY);
-  if (sy > best) best = sy;
-  return best;
-}
-
-// Se o jogador está em um deck com guarda-corpo registrado, devolve a
-// superfície e os vãos; usado para o rail invisível das bordas.
-function deckRimAt(x, z, ground) {
-  for (const s of verticalWorld.surfaces) {
-    if (s.kind !== 'circle' || !s.rimGaps) continue;
-    if (Math.abs(s.y - ground) > 0.02) continue;
-    const dx = x - s.x, dz = z - s.z;
-    const r = Math.hypot(dx, dz);
-    if (r > s.r + 0.25) continue;
-    const a = Math.atan2(dz, dx);
-    for (const g of s.rimGaps) {
-      const d = Math.abs(((a - g + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI);
-      if (d < (s.rimGapHalf || 0.28)) return null; // vão de passagem
-    }
-    return s;
-  }
-  return null;
-}
-
-// Devolve a hélice em que o jogador está pisando (se o piso escolhido veio
-// de um degrau, e não de um deck/ponte de mesma altura). Serve para o trilho
-// invisível que impede cair para fora da escada ao subir.
-function activeHelixAt(x, z, maxY, ground) {
-  for (const s of verticalWorld.surfaces) {
-    if (s.kind === 'helix') continue;
-    const y = surfaceYAt(s, x, z, maxY);
-    if (y !== null && Math.abs(y - ground) < 0.02) return null;
-  }
-  let best = -Infinity, bs = null;
-  for (const s of verticalWorld.surfaces) {
-    if (s.kind !== 'helix') continue;
-    const y = surfaceYAt(s, x, z, maxY);
-    if (y !== null && y > best) { best = y; bs = s; }
-  }
-  return bs && Math.abs(best - ground) < 0.02 ? bs : null;
-}
-
-// Colisores antigos são objetos do chão; os novos (paredes de casas, postes,
-// troncos) trazem y0/y1. Assim um deck a 30 m não esbarra em uma árvore do
-// térreo, e uma casa suspensa não vira parede invisível lá embaixo.
-function colliderActiveAtY(c, y) {
-  if (c.y0 === undefined || c.y1 === undefined) {
-    const g = terrainHeight(c.x, c.z);
-    const lo = c.y0 === undefined ? g - 3 : c.y0;
-    const hi = c.y1 === undefined ? g + (c.r > 1.2 ? 18 : 4.8) : c.y1;
-    return y >= lo && y <= hi;
-  }
-  return y >= c.y0 && y <= c.y1;
-}
-
 // ---- Estado (definido em state.js) ----------------------------------------
 
 // Câmera: estado e funções em state.js/camera.js.
@@ -163,36 +102,6 @@ let player = null;
 
 // ---- Jogador -------------------------------------------------------------
 // ---- Tiros ---------------------------------------------------------------
-
-function tryShove() {
-  if (state.mode !== 'playing' || player.dead || player.fainted || player.gliding || state.endTimer > 0) return;
-  if (player.shoveCooldown > 0) return;
-  player.shoveCooldown = SHOVE_COOLDOWN;
-  player.shoveTimer = 0.22;
-  player.shoveAnimTimer = 0.55;
-  audio.shove();
-
-  const fx = Math.sin(cameraState.camYaw);
-  const fz = Math.cos(cameraState.camYaw);
-  let hitAny = false;
-  for (const e of enemies) {
-    if (!e.alive) continue;
-    const dx = e.pos.x - player.pos.x;
-    const dz = e.pos.z - player.pos.z;
-    const dist = Math.hypot(dx, dz);
-    if (dist > SHOVE_RANGE || Math.abs(e.pos.y - player.pos.y) > 2.0) continue;
-    const fwd = (dx * fx + dz * fz) / (dist || 1);
-    if (fwd < 0.1) continue;
-    const nx = dx / (dist || 1);
-    const nz = dz / (dist || 1);
-    e.applyKnockback(nx * SHOVE_STRENGTH, nz * SHOVE_STRENGTH);
-    e.interruptDraw();
-    spawnBurst(new THREE.Vector3(e.pos.x, e.pos.y + 1.3, e.pos.z), [0xd8cbb2, 0x9a917c], 5, { speed: 2.2, gravity: -5 });
-    hitAny = true;
-  }
-  if (hitAny) addShake(0.18);
-}
-
 
 // ---- Fluxo de jogo -------------------------------------------------------
 

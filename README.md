@@ -49,6 +49,8 @@ Nas telas de menu (Começar, Continuar, Jogar de novo), **A** ou **Start** tamb�
 
 Cuidado com a respiração: segurar o botão direito por **2,5 s** faz o personagem desmaiar e ficar caído por 2 s.
 
+O zoom de mira acompanha a carga do botão direito: na carga máxima ele ficou **cerca de 35% mais forte** que antes (FOV de 58° para ~30°).
+
 ## Telas e logo
 
 As telas de menu, pausa, vitória e derrota usam uma **resolução lógica fixa de 427×240**, ampliada por escala inteira (zoom), com paleta curta e painéis em bisel de 1px.
@@ -64,7 +66,8 @@ A HUD de jogo (calendário/relógio, retrato, corações, contador de arqueiros,
 
 ## Furtividade, cabeça e killcam
 
-- Cada arqueiro enxerga num **cone frontal de 120° e até 15 m**, bloqueado por troncos/rochas/ruínas e pelo relevo. Ficar **agachado** (`C`) reduz o alcance de detecção para ~55% e deixa o status **Furtivo**; os cones de visão ficam visíveis no chão enquanto você está furtivo e sempre no mapa (`Tab`).
+- Cada arqueiro enxerga num **cone frontal de 120° e até 15 m**, bloqueado pelos sólidos do cenário (troncos, rochas, paredes, decks, pisos, pontes e degraus) e pelo relevo. Ficar **agachado** (`C`) reduz o alcance de detecção para ~55% e deixa o status **Furtivo**; os cones de visão ficam visíveis no chão enquanto você está furtivo e sempre no mapa (`Tab`).
+- **Flechas não atravessam sólidos**: tanto as do jogador quanto as dos inimigos param em troncos, paredes e plataformas, com o mesmo teste de oclusão usado na visão.
 - O mapa mostra trilhas, água, os seis locais numerados, sua posição/orientação, os arqueiros e seus cones. `Tab` abre e fecha; o jogo fica congelado enquanto o mapa está aberto.
 - O **minimapa de papel** no canto inferior direito mostra a mesma região, sua seta, os arqueiros, os seis locais e os **cones de visão com o alcance real** (que encolhem quando você agacha). A borda fica vermelha quando você é visto.
 - Tiro na **cabeça do inimigo** dobra o dano (100 em vez de 50 — mata de um tiro). Flecha inimiga na **cabeça do jogador** tira **2 corações**.
@@ -77,6 +80,7 @@ A HUD de jogo (calendário/relógio, retrato, corações, contador de arqueiros,
 - As animações do jogador e das lontras foram refeitas a partir dos FBX de **Longbow Aiming Pack / Pro Longbow Pack** (retarget espelhado para o esqueleto do jogo): `standing draw arrow` → `standing aim overdraw` → `standing aim recoil`, caminhada/corrida nas quatro direções, pulo/queda/aterrissagem, reação a dano/headshot, soco e morte para os dois lados.
 - O **dash** agora é um **rolamento** (`standing dive forward`), e desmaio/morte usam as quedas `standing death forward/backward 01` em vez da rotação rígida antiga.
 - O vale ficou mais sombrio: céu crepuscular mais fundo com estrelas, névoa mais fechada, luz mais fria/baixa e uma revoada de corvos circulando. O minimapa de papel e o mapa grande mostram trilhas, água, vegetação e os cones de visão em tempo real.
+- O jogador carrega um **brilho quente** que o acompanha (uma luz pontual suave e um halo aditivo), iluminando um pouco os ambientes mais escuros como uma luz de Dark Souls.
 - Nova trilha: **piano de terror** no menu, **drone de suspense** explorando e **ambiente de pesadelo** em combate. Sons novos para encaixar a flecha, puxar o arco, disparar, flecha passando no ar, impacto e um estalo especial de **headshot** (arquivos em `assets/audio/`).
 
 Objetivo: derrotar os **21 arqueiros** espalhados pelo vale e pela árvore do Comando. Você tem **5 corações** e vence ao derrubar todos.
@@ -104,10 +108,31 @@ Objetivo: derrotar os **21 arqueiros** espalhados pelo vale e pela árvore do Co
 
 - [`index.html`](./index.html) — o jogo completo (Three.js, fontes, áudio e o modelo do arqueiro embutidos).
 - [`PROMPT.md`](./PROMPT.md) — o prompt reutilizável para pedir este jogo.
-- `src/` — código-fonte dividido em módulos: `world.js`, `vertical.js` (árvores gigantes, pontes, casas, planador), `character.js`, `audio.js`, `game.js`, etc.
+- `src/` — código-fonte dividido em módulos ES (lista abaixo).
 - `assets/` — áudio, imagens de referência/HUD e os modelos: `archer.glb` (malha estática), `archer_rigged.glb` (jogador rigado com 23 ossos) e `otter_rigged.glb` (inimigos lontra, com o mesmo conjunto de clipes).
 - `build.mjs` — gera o `index.html` a partir de `src/`.
 - `tests/smoke.mjs` — teste de fumaça no Chrome headless.
+
+## Módulos de `src/`
+
+- `config.js` — constantes de ajuste do mundo, jogador, câmera, flechas e visão.
+- `state.js` — estado compartilhado entre módulos (`state`, `enemies`, `arrows`, `particles`, `player`, `scene`, `camera`, `world`, etc.), estado de câmera/entrada e os hooks usados para evitar imports circulares.
+- `game.js` — ponto de entrada: criação de mundo/áudio, estado local, fluxo de menu/pausa/vitória/morte, loop principal, inicialização e integração entre módulos.
+- `render-ps1.js` — renderizador WebGL, cena principal, câmera e pós-processamento PS1 (baixa resolução, dither e grão).
+- `ps1-fx.js` — grão animado e dither Bayer 4×4 2D por cima da HUD e dos menus (DOM).
+- `collision.js` — alturas de apoio do vale vertical e consulta de sólidos que bloqueiam a linha de visão e as flechas.
+- `arrows.js` — flechas e tiros: malhas, rastros, balística, mira, acertos, killcam (hook), coletáveis e colisão com sólidos.
+- `particles.js` — partículas de impacto/folhas.
+- `camera.js` — câmera em terceira pessoa, replay de killcam, tremor, luz do sol e escala de tempo da carga.
+- `hud.js` — HUD em canvas 2D: corações, retrato, relógio, munição, mira, barra de carga, toasts, vinheta e hitmarker.
+- `map.js` — mapa grande (`Tab`) e minimapa de papel: trilhas, água, locais, árvores, jogador e cones de visão.
+- `input.js` — teclado, mouse, pointer lock, interações (`E`/planador/escadinhas) e gamepad com bloqueio de drift de analógico.
+- `player.js` — classe `Player` (movimento, dash, pulo, planador, tiro, desmaio, dano, luz/halo) e `tryShove`.
+- `enemy.js` — classe `Archer` e IA dos arqueiros: patrulha, visão/linha de sólidos, mira, tiro, vida e morte.
+- `world.js` — mundo base, terreno, vegetação, ruínas, iluminação e ambiente.
+- `vertical.js` — árvores gigantes, decks, escadas em hélice, casas, pontes, mirantes, planador e superfícies de apoio.
+- `character.js` — modelos/rigs, animações e efeitos dos personagens.
+- `audio.js` — motor de áudio e efeitos sonoros.
 
 ## Recompilar (opcional)
 

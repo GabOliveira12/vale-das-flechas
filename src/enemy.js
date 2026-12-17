@@ -9,6 +9,7 @@ import { createArcher, animateArcher, setNockedVisible, flashCharacter } from '.
 import { spawnArrow, solveBallistic, spatialVolume, dropArrowPickup } from './arrows.js';
 import { spawnBurst, spawnLeafBurst } from './particles.js';
 import { updateHUD } from './hud.js';
+import { solidBlocksSegment } from './collision.js';
 
 // ---- Arqueiro inimigo ----------------------------------------------------
 let alertTexture = null;
@@ -92,18 +93,14 @@ function enemyHasLineOfSight(e) {
   const ax = e.pos.x, az = e.pos.z;
   const dx = shared.player.pos.x - ax, dz = shared.player.pos.z - az;
   const len = Math.hypot(dx, dz) || 1;
-  // Objetos do cenário bloqueiam a visão (é o que permite usar cobertura).
-  for (const c of shared.world.colliders) {
-    const t = ((c.x - ax) * dx + (c.z - az) * dz) / (len * len);
-    if (t <= 0.02 || t >= 0.98) continue;
-    const ly = (e.pos.y + 1.6) + (shared.player.pos.y + (shared.player.crouching ? 0.95 : 1.25) - (e.pos.y + 1.6)) * t;
-    if (!hooks.colliderActiveAtY(c, ly)) continue;
-    const px = ax + dx * t, pz = az + dz * t;
-    if (Math.hypot(px - c.x, pz - c.z) < c.r * 0.9) return false;
-  }
-  // O relevo também pode esconder o jogador.
+  // Objetos sólidos do cenário bloqueiam a visão (troncos, paredes, decks,
+  // pisos, pontes e degraus). Isso é o que permite usar cobertura de verdade.
   const eyeY = e.pos.y + 1.6;
   const targetY = shared.player.pos.y + (shared.player.crouching ? 0.95 : 1.25);
+  const eye = new THREE.Vector3(ax, eyeY, az);
+  const target = new THREE.Vector3(shared.player.pos.x, targetY, shared.player.pos.z);
+  if (solidBlocksSegment(eye, target)) return false;
+  // O relevo também pode esconder o jogador.
   for (let t = 0.12; t < 0.95; t += 0.1) {
     if (terrainHeight(ax + dx * t, az + dz * t) + 0.18 > eyeY + (targetY - eyeY) * t) return false;
   }

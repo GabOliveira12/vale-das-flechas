@@ -6,6 +6,7 @@ import {
 } from './config.js';
 import { state, enemies, arrows, arrowPickups, shared, hooks } from './state.js';
 import { spawnBurst } from './particles.js';
+import { firstSolidHit } from './collision.js';
 
 // ---- Flechas -------------------------------------------------------------
 const ARROW_GEO = (() => {
@@ -274,23 +275,25 @@ export function updateArrows(dt) {
     const prev = a.mesh.position.clone();
     a.vel.y -= a.gravity * dt;
     const next = prev.clone().addScaledVector(a.vel, dt);
+    const solidHit = firstSolidHit(prev, next);
+    const hitEnd = solidHit || next;
     let hit = false;
     let replayStarted = false;
 
     if (a.owner === 'player') {
       for (const e of enemies) {
         if (!e.alive) continue;
-        const res = arrowHitsCharacter(prev, next, e.pos, 1.2, 0.55, 1.9, 0.38);
+        const res = arrowHitsCharacter(prev, hitEnd, e.pos, 1.2, 0.55, 1.9, 0.38);
         if (res.hit) {
           const dmg = res.head ? 100 : 50; // dano dobrado na cabeça
           if (res.head && e.hp <= dmg) {
             // Colisão real na cabeça (e letal) confirmada: só agora a câmera lenta começa.
-            hooks.startHeadshotReplay(a, e, dmg, next);
+            hooks.startHeadshotReplay(a, e, dmg, hitEnd);
             arrows.splice(i, 1);
             replayStarted = true;
             break;
           }
-          e.takeDamage(dmg, next, res.head);
+          e.takeDamage(dmg, hitEnd, res.head);
           state.hits++;
           hooks.hitmarker();
           hit = true;
@@ -298,7 +301,7 @@ export function updateArrows(dt) {
         }
       }
     } else if (!shared.player.dead && state.endTimer <= 0) {
-      const res = arrowHitsCharacter(prev, next, shared.player.pos, 1.25, 0.6, 1.95, 0.42);
+      const res = arrowHitsCharacter(prev, hitEnd, shared.player.pos, 1.25, 0.6, 1.95, 0.42);
       if (res.hit) {
         shared.player.takeHit(res.head ? 2 : 1);
         hit = true;
@@ -307,9 +310,19 @@ export function updateArrows(dt) {
 
     if (replayStarted) continue;
     if (hit) {
-      spawnBurst(next, a.owner === 'player' ? [0xffe07a, 0xfff3c0] : [0xff8a3c, 0xff4a2a], 6);
+      spawnBurst(hitEnd, a.owner === 'player' ? [0xffe07a, 0xfff3c0] : [0xff8a3c, 0xff4a2a], 6);
       removeArrow(a);
       arrows.splice(i, 1);
+      continue;
+    }
+
+    if (solidHit) {
+      spawnBurst(solidHit, [0xa89a72, 0x7b7462], 4, { gravity: -6, speed: 1.8 });
+      if (shared.killCam && shared.killCam.arrow === a) shared.killCam = null;
+      a.stuck = true;
+      a.stuckT = 2.2;
+      a.mesh.position.copy(solidHit);
+      a.trail.line.visible = false;
       continue;
     }
 
