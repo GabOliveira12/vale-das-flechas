@@ -33,12 +33,13 @@ import { createVerticalWorld, highestSurfaceAt, surfaceYAt } from './vertical.js
 import { createArcher, animateArcher, setNockedVisible, flashCharacter, setArcherTemplate, setEnemyTemplate } from './character.js';
 import { AudioEngine } from './audio.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { state, enemies, arrows, particles, arrowPickups, keys, gamepad, shared, hooks, cameraState } from './state.js';
+import { state, enemies, arrows, particles, arrowPickups, keys, gamepad, shared, hooks, cameraState, inputState } from './state.js';
 import { spawnBurst, spawnLeafBurst, updateParticles } from './particles.js';
 import { spawnArrow, updateArrows, releaseArrow, removeArrow, updateTrail, raySphere, dropArrowPickup, clearArrowPickups, updateArrowPickups, solveBallistic, spatialVolume } from './arrows.js';
 import { updateCamera, startHeadshotReplay, updateKillCamReplay, updateSunlight, addShake } from './camera.js';
 import { hudCanvas, hudCtx, hudTexture, hudState, updateHearts, flashPortrait, setHudDate, updateCozyHud, updateHUD, updateSoundLabels, showToast, showTutorialTip, hideTutorialTip, vignetteFlash, hitmarker, drawHud } from './hud.js';
 import { toggleMap } from './map.js';
+import { initInput, pollGamepad, requestLock, canGrabGlider, ladderAction } from './input.js';
 
 // Ligações usadas por arrows.js sem criar import circular.
 hooks.hitmarker = hitmarker;
@@ -48,6 +49,11 @@ hooks.canGrabGlider = canGrabGlider;
 hooks.ladderAction = ladderAction;
 hooks.enemyVisionRange = enemyVisionRange;
 hooks.requestLock = requestLock;
+hooks.startGame = startGame;
+hooks.pauseGame = pauseGame;
+hooks.moveOverlayFocus = moveOverlayFocus;
+hooks.activateOverlayFocus = activateOverlayFocus;
+hooks.tryShove = tryShove;
 
 const DETECT_RANGE = 15;
 const VISION_HALF_ANGLE = Math.PI / 3;
@@ -67,7 +73,9 @@ const FAINT_DOWN_TIME = 2.0;
 
 // ---- Elementos da interface --------------------------------------------
 const canvas = document.querySelector('#game-canvas');
+shared.canvas = canvas;
 const overlayEl = document.querySelector('#overlay');
+shared.overlayEl = overlayEl;
 const ps1FxEl = document.querySelector('#ps1-fx');
 let ps1FxReady = false;
 let uiItems = [];
@@ -252,15 +260,8 @@ function colliderActiveAtY(c, y) {
 
 // Câmera: estado e funções em state.js/camera.js.
 let menuAngle = 0;
-let locked = false;
-let pointerLockFailed = false;
 let killCam = null;
 Object.defineProperty(shared, 'killCam', { get: () => killCam, set: (v) => { killCam = v; }, configurable: true });
-
-// Input (teclas/gamepad vêm de state.js).
-// Só aceita analógico de controle depois de um botão dele. Um Pro Controller
-// conectado "parado" (com drift) não pode mais empurrar o jogador sozinho.
-let lastInput = 'keyboard';
 
 // Entidades (enemies/arrows/particles/arrowPickups vêm de state.js).
 let player = null;
@@ -429,7 +430,7 @@ class Player {
       const cr = new THREE.Vector3(-Math.cos(cameraState.camYaw), 0, Math.sin(cameraState.camYaw));
       let ix = 0;
       let iz = 0;
-      const arrowsMove = !pointerLockFailed;
+      const arrowsMove = !inputState.pointerLockFailed;
       if (keys.has('KeyW') || (arrowsMove && keys.has('ArrowUp'))) iz += 1;
       if (keys.has('KeyS') || (arrowsMove && keys.has('ArrowDown'))) iz -= 1;
       if (keys.has('KeyD') || (arrowsMove && keys.has('ArrowRight'))) ix += 1;
@@ -1418,19 +1419,6 @@ function tryShove() {
 
 
 // ---- Fluxo de jogo -------------------------------------------------------
-function requestLock() {
-  try {
-    const p = canvas.requestPointerLock();
-    if (p && p.catch) p.catch(() => setPointerLockFailed());
-  } catch {
-    setPointerLockFailed();
-  }
-}
-
-function setPointerLockFailed() {
-  pointerLockFailed = true;
-  showToast('Captura de mouse indisponível — use Q/E para olhar e WASD para mover.');
-}
 
 function logoMarkup(extraClass = '') {
   const w = LOGO.largura;
@@ -1780,242 +1768,6 @@ function updateDiscovery() {
   }
 }
 
-// ---- Entrada -------------------------------------------------------------
-function onKeyDown(e) {
-  lastInput = 'keyboard';
-  audio.init();
-  if (e.code === 'Space') e.preventDefault();
-  if (e.code === 'Tab') {
-    e.preventDefault();
-    if (overlayEl.classList.contains('hidden') && (state.mode === 'playing' || state.mode === 'map')) toggleMap();
-    return;
-  }
-  const wasDown = keys.has(e.code);
-  keys.add(e.code);
-  if (!overlayEl.classList.contains('hidden') && !e.repeat) {
-    if (e.code === 'ArrowUp' || e.code === 'KeyW') { e.preventDefault(); moveOverlayFocus(-1); return; }
-    if (e.code === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); moveOverlayFocus(1); return; }
-    if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); activateOverlayFocus(); return; }
-    if (e.code === 'Escape') {
-      const back = overlayEl.querySelector('[data-action="back"]');
-      const resume = overlayEl.querySelector('[data-action="resume"]');
-      if (back) { e.preventDefault(); back.click(); return; }
-      if (resume) { e.preventDefault(); resume.click(); return; }
-    }
-  }
-  if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && state.mode === 'playing' && !wasDown) {
-    player.dash();
-  }
-  if (e.code === 'KeyE' && state.mode === 'playing' && !e.repeat) {
-    if (!tryGrabGlider()) tryUseLadder();
-  }
-  if (e.code === 'KeyM') {
-    audio.init();
-    audio.toggle();
-    updateSoundLabels();
-  }
-  if (e.code === 'KeyR' && state.mode !== 'menu') {
-    startGame();
-  }
-}
-
-function onKeyUp(e) {
-  keys.delete(e.code);
-}
-
-function onMouseMove(e) {
-  if (document.pointerLockElement === canvas && state.mode === 'playing') {
-    if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) lastInput = 'keyboard';
-    cameraState.camYaw -= e.movementX * 0.0022;
-    cameraState.camPitch += e.movementY * 0.0020;
-    cameraState.camPitch = clamp(cameraState.camPitch, -1.55, 1.55);
-  }
-}
-
-function canGrabGlider() {
-  if (!player || !verticalWorld.glider.available || player.gliding || player.dead || player.fainted) return false;
-  const g = verticalWorld.glider;
-  if (Math.abs(player.pos.y - g.topY) > 0.85) return false;
-  const dx = player.pos.x - g.dock.x, dz = player.pos.z - g.dock.z;
-  return dx * dx + dz * dz < (g.radius + 1.45) * (g.radius + 1.45);
-}
-
-function tryGrabGlider() {
-  if (canGrabGlider()) { player.startGlide(); return true; }
-  return false;
-}
-
-function ladderAction() {
-  if (!player || player.dead || player.fainted || player.gliding) return null;
-  for (const l of verticalWorld.ladders) {
-    const dBase = Math.hypot(player.pos.x - l.ax, player.pos.z - l.az);
-    if (Math.abs(player.pos.y - l.ay) < 1.0 && dBase < 1.1) return { l, up: true };
-    const dTop = Math.hypot(player.pos.x - l.bx, player.pos.z - l.bz);
-    if (Math.abs(player.pos.y - l.by) < 1.0 && dTop < 1.1) return { l, up: false };
-  }
-  return null;
-}
-
-function tryUseLadder() {
-  const act = ladderAction();
-  if (!act) return false;
-  const l = act.l;
-  if (act.up) player.pos.set(l.bx, l.by, l.bz);
-  else player.pos.set(l.ax, l.ay, l.az);
-  player.grounded = true;
-  player.velY = 0;
-  player.charging = false;
-  player.charge = 0;
-  player.holdTime = 0;
-  player.landTimer = 0;
-  audio.jump();
-  return true;
-}
-
-function beginCharge() {
-  if (state.mode !== 'playing' || state.endTimer > 0 || player.dead || player.fainted || player.gliding) return;
-  if (player.charging) return;
-  if (player.arrows <= 0) {
-    hudState.ammoFlashAt = performance.now();
-    audio.empty();
-    return;
-  }
-  player.charging = true;
-  player.charge = 0;
-  audio.draw();
-  if (!state.firstDrawTipShown) {
-    state.firstDrawTipShown = true;
-    showTutorialTip();
-  }
-}
-
-function endCharge() {
-  if (player.charging) releaseArrow();
-  player.charging = false;
-  player.charge = 0;
-}
-
-function onMouseDown(e) {
-  lastInput = 'keyboard';
-  if (state.mode !== 'playing' || state.endTimer > 0 || player.dead || player.fainted || player.gliding) return;
-  if (e.button === 0) tryShove();
-  if (e.button === 2) beginCharge();
-}
-
-function onMouseUp(e) {
-  if (e.button === 2) endCharge();
-}
-
-function onContextMenu(e) {
-  e.preventDefault();
-}
-
-function onPointerLockChange() {
-  locked = document.pointerLockElement === canvas;
-  if (!locked && state.mode === 'playing' && state.endTimer <= 0) {
-    pauseGame();
-  }
-}
-
-// ---- Controle (Gamepad API) ---------------------------------------------
-function pollGamepad() {
-  let gp = null;
-  try {
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-    for (const p of pads) {
-      if (p && p.connected) {
-        gp = p;
-        break;
-      }
-    }
-  } catch {
-    /* sem suporte */
-  }
-
-  if (!gp) {
-    if (gamepad.connected) {
-      gamepad.connected = false;
-      gamepad.moveX = 0;
-      gamepad.moveY = 0;
-      gamepad.lookX = 0;
-      gamepad.lookY = 0;
-      gamepad.jumpHeld = false;
-      gamepad.crouchHeld = false;
-      gamepad.prev = {};
-    }
-    return;
-  }
-
-  if (!gamepad.connected) {
-    gamepad.connected = true;
-    showToast('Controle conectado.', 1800);
-  }
-
-  const ax = gp.axes || [];
-  const dead = (v) => (Math.abs(v) < 0.18 ? 0 : (v - Math.sign(v) * 0.18) / 0.82);
-  gamepad.moveX = dead(ax[0] || 0);
-  gamepad.moveY = dead(ax[1] || 0);
-  gamepad.lookX = dead(ax[2] || 0);
-  gamepad.lookY = dead(ax[3] || 0);
-
-  const btns = gp.buttons || [];
-  const val = (i) => (btns[i] ? Math.max(btns[i].value || 0, btns[i].pressed ? 1 : 0) : 0);
-  const dn = (i) => !!(btns[i] && btns[i].pressed);
-  const cur = {
-    a: dn(0),
-    b: dn(1),
-    x: dn(2),
-    y: dn(3),
-    lb: dn(4),
-    rb: dn(5),
-    lt: Math.max(val(6), ax[4] || 0) > 0.35,
-    rt: Math.max(val(7), ax[5] || 0) > 0.35,
-    start: dn(9),
-    back: dn(8),
-    up: dn(12),
-    down: dn(13),
-  };
-  const prev = gamepad.prev;
-  const edge = (k) => cur[k] && !prev[k];
-  const anyPadEdge = ['a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'start', 'back', 'up', 'down'].some((k) => edge(k));
-  if (anyPadEdge) lastInput = 'gamepad';
-  if (lastInput !== 'gamepad') {
-    gamepad.moveX = 0; gamepad.moveY = 0; gamepad.lookX = 0; gamepad.lookY = 0;
-    gamepad.jumpHeld = false; gamepad.crouchHeld = false;
-    gamepad.prev = cur;
-    return;
-  }
-
-  if (state.mode === 'playing') {
-    if (!cur.a) gamepad.swallowA = false;
-    gamepad.jumpHeld = cur.a && !gamepad.swallowA;
-    if (edge('lt')) tryShove();
-    if (edge('rt')) beginCharge();
-    if (!cur.rt && prev.rt) endCharge();
-    if (edge('rb')) player.dash();
-    if (edge('start')) pauseGame();
-    gamepad.crouchHeld = dn(10);
-    if (edge('back')) toggleMap();
-  } else if (state.mode === 'map') {
-    gamepad.jumpHeld = false;
-    gamepad.crouchHeld = false;
-    if (edge('back')) toggleMap();
-  } else if (state.mode === 'menu' || state.mode === 'paused' || state.mode === 'won' || state.mode === 'lost') {
-    gamepad.jumpHeld = false;
-    if (edge('up')) moveOverlayFocus(-1);
-    if (edge('down')) moveOverlayFocus(1);
-    if (edge('a') || edge('start')) {
-      gamepad.swallowA = cur.a;
-      activateOverlayFocus();
-    }
-  } else {
-    gamepad.jumpHeld = false;
-    gamepad.crouchHeld = false;
-  }
-
-  gamepad.prev = cur;
-}
-
 // ---- Loop principal ------------------------------------------------------
 let last = performance.now();
 
@@ -2047,7 +1799,7 @@ function loop(now) {
     }
 
     // Fallback de olhar por teclado quando não há pointer lock.
-    if (pointerLockFailed && state.endTimer <= 0) {
+    if (inputState.pointerLockFailed && state.endTimer <= 0) {
       if (keys.has('KeyQ')) cameraState.camYaw += 2.2 * dt;
       if (keys.has('KeyE')) cameraState.camYaw -= 2.2 * dt;
       if (keys.has('ArrowLeft')) cameraState.camYaw += 2.2 * dt;
@@ -2133,14 +1885,7 @@ function init() {
   updateSoundLabels();
   setHudDate();
 
-  canvas.addEventListener('mousedown', onMouseDown);
-  window.addEventListener('pointerdown', () => { lastInput = 'keyboard'; }, true);
-  window.addEventListener('mouseup', onMouseUp);
-  window.addEventListener('mousemove', onMouseMove);
-  canvas.addEventListener('contextmenu', onContextMenu);
-  window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', onKeyUp);
-  document.addEventListener('pointerlockchange', onPointerLockChange);
+  initInput();
   window.addEventListener('resize', onResize);
 
   document.addEventListener('click', (e) => {

@@ -42,6 +42,7 @@ export const gamepad = {
 // em que rodam, nunca no topo do arquivo.)
 export const shared = {
   scene: null,
+  overlayEl: null,
   canvas: null,
   camera: null,
   renderer: null,
@@ -53,6 +54,12 @@ export const shared = {
 
 // Callbacks que o game.js conecta depois (evitam o game importar um módulo
 // que, para funcionar, precisaria importar o game de volta).
+export const inputState = {
+  lastInput: 'keyboard',
+  locked: false,
+  pointerLockFailed: false,
+};
+
 export const cameraState = {
   camYaw: Math.PI,
   camPitch: 0.28,
@@ -70,6 +77,11 @@ export const hooks = {
   ladderAction: null,
   enemyVisionRange: null,
   requestLock: null,
+  startGame: null,
+  pauseGame: null,
+  moveOverlayFocus: null,
+  activateOverlayFocus: null,
+  tryShove: null,
   drawWorldMap: null,
   drawHudMinimap: null,
 };
