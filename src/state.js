@@ -15,6 +15,14 @@ export const state = {
   hits: 0,
   kills: 0,
   firstDrawTipShown: false,
+  campaign: {
+    phase: 0,
+    active: false,
+    transitioning: false,
+    completed: false,
+    unlocked: {},
+    flags: {},
+  },
 };
 
 // Entidades e coleções vivas do jogo.

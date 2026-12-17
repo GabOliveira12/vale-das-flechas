@@ -27,7 +27,7 @@ console.log('ESTADO INICIAL:', JSON.stringify(initial));
 await page.screenshot({ path: join(root, 'screenshots', 'menu.png') });
 
 // Entra no jogo.
-await page.evaluate(() => window.__vale.startGame());
+await page.evaluate(() => window.__vale.startVale());
 await page.waitForTimeout(800);
 const playing = await page.evaluate(() => window.__vale.getState());
 console.log('JOGANDO:', JSON.stringify(playing));
@@ -56,7 +56,7 @@ await page.screenshot({ path: join(root, 'screenshots', 'lake.png') });
 
 // Testa a coleta de uma flecha derrubada por um inimigo: o contador deve
 // subir exatamente uma vez e a flecha sair da lista de coletáveis.
-await page.evaluate(() => window.__vale.resetGame());
+await page.evaluate(() => window.__vale.resetVale());
 await page.waitForTimeout(120);
 const pickupSetup = await page.evaluate(() => {
   const game = window.__vale;

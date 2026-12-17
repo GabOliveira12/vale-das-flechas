@@ -22,7 +22,7 @@ await page.waitForFunction(() => !!window.__vale, null, { timeout: 20000 });
 await page.waitForTimeout(400);
 check(await page.evaluate(() => window.__vale.debug.getLevel()?.id === 'vale'), 'o nível de fallback inicial deveria ser o vale');
 
-await page.evaluate(() => window.__vale.startGame());
+await page.evaluate(() => window.__vale.startVale());
 await page.waitForTimeout(300);
 
 // Nível sintético: piso y=20, sem terreno/água do vale, sem inimigos ativos.

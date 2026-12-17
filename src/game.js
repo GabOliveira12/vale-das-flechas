@@ -49,6 +49,7 @@ import { renderer, scene, camera, psTarget, postMaterial, renderPS1 } from './re
 import { supportHeightAt, deckRimAt, activeHelixAt, colliderActiveAtY } from './collision.js';
 import { initPs1Fx, setPs1FxScale } from './ps1-fx.js';
 import { createValeLevelRuntime, getActiveLevel, setActiveLevel } from './levels/level-runtime.js';
+import { createLevelManager } from './levels/level-manager.js';
 
 // Ligações usadas por arrows.js sem criar import circular.
 hooks.hitmarker = hitmarker;
@@ -60,7 +61,7 @@ hooks.colliderActiveAtY = colliderActiveAtY;
 hooks.canGrabGlider = canGrabGlider;
 hooks.ladderAction = ladderAction;
 hooks.requestLock = requestLock;
-hooks.startGame = startGame;
+hooks.startGame = startCampaign;
 hooks.pauseGame = pauseGame;
 hooks.moveOverlayFocus = moveOverlayFocus;
 hooks.activateOverlayFocus = activateOverlayFocus;
@@ -81,12 +82,19 @@ const world = createWorld(scene);
 // O vale vertical (árvores gigantes, casas, decks, hélice e planador) é
 // construído sobre o mesmo mundo; ele acrescenta colisores e superfícies.
 const verticalWorld = createVerticalWorld(scene, world);
+// Agrupa tudo que veio do vale para esconder o cenário aberto durante a
+// campanha, sem mexer nas luzes/funções que continuam visíveis à noite.
+const valeRoot = new THREE.Group();
+valeRoot.name = 'vale-root';
+for (const child of [...scene.children]) valeRoot.add(child);
+scene.add(valeRoot);
 if (scene.fog) { scene.fog.near = 28; scene.fog.far = 140; }
 const audio = new AudioEngine();
 shared.world = world;
 shared.verticalWorld = verticalWorld;
 shared.audio = audio;
 shared.level = createValeLevelRuntime();
+const levelManager = createLevelManager({ valeRoot, valeLevel: shared.level });
 
 // ---- Estado (definido em state.js) ----------------------------------------
 
@@ -191,7 +199,7 @@ function overlayMarkup(kind) {
         ${menuItem('help', 'Como jogar')}
         ${menuItem('sound', '<span class="sound-label">som ligado</span>')}
       </nav>
-      <div class="ui-footer"><span>${enemies.length || 6} ARQUEIROS · 5 CORAÇÕES</span>${uiFooterHint()}</div>
+      <div class="ui-footer"><span>3 FASES · 5 CORAÇÕES</span>${uiFooterHint()}</div>
     </div>`;
   }
   if (kind === 'help') {
@@ -284,6 +292,7 @@ function overlayMarkup(kind) {
 
 function returnToTitle() {
   if (document.pointerLockElement) document.exitPointerLock();
+  levelManager.stop();
   state.mode = 'menu';
   state.endTimer = 0;
   state.endKind = null;
@@ -291,8 +300,23 @@ function returnToTitle() {
   showOverlay('menu');
 }
 
-function startGame() {
-  resetGame();
+
+function startCampaign(index = 0) {
+  if (!levelManager.start(index)) return false;
+  killCam = null;
+  hideOverlay();
+  state.mode = 'playing';
+  state.endTimer = 0;
+  state.endKind = null;
+  player.controlLocked = false;
+  updateHUD();
+  requestLock();
+  return true;
+}
+
+function startValeGame() {
+  levelManager.stop();
+  resetValeGame();
   hideOverlay();
   state.mode = 'playing';
   state.endTimer = 0;
@@ -302,7 +326,7 @@ function startGame() {
   requestLock();
 }
 
-function resetGame() {
+function resetValeGame() {
   killCam = null;
   player.reset();
   for (const e of enemies) e.reset();
@@ -416,6 +440,7 @@ function loop(now) {
   pollGamepad();
   if (state.mode === 'killcam' && !killCam) state.mode = 'playing';
 
+  const campaignTransition = state.campaign.active && state.campaign.transitioning;
   if (state.mode === 'menu') {
     menuAngle += dt * 0.05;
     const R = 38;
@@ -427,7 +452,7 @@ function loop(now) {
     camera.lookAt(0, 2.5, -6);
     updateEnemies(dt, time, false);
     updateSunlight(new THREE.Vector3(0, 0, 0));
-  } else if (state.mode === 'playing') {
+  } else if (state.mode === 'playing' && !campaignTransition) {
     state.playTime += realDt;
     if (state.endTimer > 0) {
       state.endTimer -= dt;
@@ -470,6 +495,7 @@ function loop(now) {
     updateSunlight(player ? player.pos : new THREE.Vector3(0, 0, 0));
   }
 
+  levelManager.update();
   const anyAlerted = (state.mode === 'playing' || state.mode === 'killcam') && enemies.some((e) => e.alive && e.alerted);
   audio.setCombat(anyAlerted);
   audio.setMenu(state.mode === 'menu' || state.mode === 'won' || state.mode === 'lost');
@@ -530,9 +556,9 @@ function init() {
     if (!btn) return;
     const action = btn.dataset.action;
     audio.init();
-    if (action === 'start') startGame();
+    if (action === 'start') startCampaign();
     else if (action === 'resume') resumeGame();
-    else if (action === 'restart') startGame();
+    else if (action === 'restart') startCampaign();
     else if (action === 'title') returnToTitle();
     else if (action === 'help') showOverlay('help');
     else if (action === 'back') showOverlay('menu');
@@ -570,12 +596,17 @@ function onResize() {
 function startGameApp() {
   init();
   window.__vale = {
-  startGame,
-  resetGame,
+  startGame: startCampaign,
+  startVale: startValeGame,
+  resetVale: resetValeGame,
+  resetGame: resetValeGame,
   shoot: releaseArrow,
   shove: tryShove,
   getState: () => ({
     mode: state.mode,
+    levelId: shared.level?.id,
+    campaignPhase: state.campaign.phase,
+    campaignActive: state.campaign.active,
     health: player?.health,
     kills: state.kills,
     shots: state.shots,
@@ -634,6 +665,15 @@ function startGameApp() {
   enemies,
   vertical: verticalWorld,
   world,
+  };
+  window.__campaign = {
+    start: startCampaign,
+    restart: startCampaign,
+    advance: () => levelManager.advance(),
+    loadLevel: (index) => startCampaign(index),
+    getState: () => levelManager.getState(),
+    toTitle: returnToTitle,
+    manager: levelManager,
   };
 }
 
