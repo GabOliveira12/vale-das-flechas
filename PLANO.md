@@ -1,14 +1,17 @@
 # Plano — Campanha vertical do Vale das Flechas
 
-## 0. Escopo e premissas
+## 0. Escopo e decisões confirmadas
 
 Este documento é só de planejamento: **não altera o jogo nesta etapa**. O objetivo é uma campanha linear de três fases dentro de um pote de ração gigante, reaproveitando o jogador, os arqueiros, as flechas, as partículas e o pós-processamento PS1 que já existem.
 
-Premissas recomendadas:
+Decisões confirmadas:
 
-- A campanha entra como uma opção separada no menu (por exemplo, **Campanha**), preservando o Vale aberto atual. Se a intenção for substituir o botão “Jogar”, o gerenciador de fases continua sendo a mesma base; só muda a entrada.
+- A campanha **substitui o Vale aberto** como jogo principal: “Jogar/Novo jogo” começa no Porão. O código do vale atual pode ficar como base/regressão interna, mas não aparece como modo no menu.
+- O alvo é **cerca de 8 inimigos por andar**; o plano usa 8 em cada uma das três fases.
+- Os postos de comando são ativados com **E** no teclado ou **Y** no controle.
+- A campanha termina ao usar a **asa-delta** no topo da árvore central.
 - O jogador começa cada fase no `S` e a próxima fase só é carregada depois de um pequeno fade ao alcançar o `E`. A subida é temática/vertical; não é necessário alinhar fisicamente todas as escadas entre plantas.
-- Cada fase tem seu próprio `THREE.Group`, seus colisores, superfícies, iluminação, névoa, inimigos e estado de objetivos. O mundo aberto atual passa a ser mais um “nível” (`vale`) para efeito de troca de fase.
+- Cada fase tem seu próprio `THREE.Group`, seus colisores, superfícies, iluminação, névoa, inimigos e estado de objetivos.
 
 ## 1. Leitura das imagens e do código
 
@@ -86,11 +89,11 @@ Ganchos de gameplay:
 
 Adicionar `state.campaign = { phase: 0, active: false, transitioning: false, unlocked: {}, flags: {} }` (ou equivalente em `state.js`) e um `LevelManager` em `src/levels/level-manager.js`:
 
-1. `startCampaign()`: limpa flechas/partículas/pickups/inimigos, esconde o grupo do vale, ativa o nível 0, define `player` no `spawn` e o `fog`/luz do nível.
+1. `startGame()` (Novo jogo/Jogar) chama `startCampaign()`: limpa flechas/partículas/pickups/inimigos, esconde o grupo do vale, ativa o nível 0, define `player` no `spawn` e o `fog`/luz do nível.
 2. Ao alcançar o `E`: bloqueia controle, fade curto, carrega o próximo nível, posiciona o jogador no `S`, restaura controle.
-3. `returnToTitle()` restaura o grupo do vale, o estado do menu e a atmosfera original.
+3. `returnToTitle()` volta ao menu; o vale aberto não é oferecido como opção. O grupo/atmosfera do vale podem ser restaurados para regressão interna.
 4. Cada nível trata seu `reset()` (flechas, inimigos, pickups, cadeado, postos) sem depender do `resetGame()` atual.
-5. A vitória final deve ocorrer na fase 3, depois de abrir o portão central, subir a árvore e alcançar a asa-delta.
+5. A campanha termina na fase 3: depois de abrir o portão central, subir a árvore e **usar a asa-delta** no topo (`E`/`Y`), o jogo dispara a vitória final.
 
 ## 3. Fase 1 — Porão
 
@@ -111,31 +114,31 @@ Linhas e colunas são numeradas só para referência e não fazem parte da grade
 01  ########################
 02  ###########EE###########
 03  ##########   ######## ##
-04  ##   ### ##  ###### # ##
-05  ##                  # ##
+04  ## A ### ##  ###### # ##
+05  ##               A  # ##
 06  ## #     #    ##    # ##
 07  ## #                # ##
 08  ##A#                  ##
-09  ####   ###     ###### ##
+09  #### A ###     ###### ##
 10  ###                 # ##
 11  ####                # ##
-12  ##                    ##
+12  ##              A     ##
 13  ##########   ##   ### ##
 14  ## #####          ### ##
 15  ## #                # ##
-16  ## #   ###    ##    # ##
+16  ## # A ###    ##    # ##
 17  ## #   #A           # ##
 18  ## ##  ###   ###    # ##
-19  ## ##  ###    #    ## ##
+19  ## ##  ###    # A  ## ##
 20  ##                    ##
 21  ###########S ###########
 22  ########################
 23  ########################
 ```
 
-Legenda: `#` parede, **espaço** piso, `S` início, `E` saída, `A` arqueiro. Não há `G`/`K` nesta fase. As posições de `A` — (8,2) e (17,8) — são propostas de gameplay: a imagem não mostra inimigos.
+Legenda: `#` parede, **espaço** piso, `S` início, `E` saída, `A` arqueiro. Não há `G`/`K` nesta fase. Os oito `A` — (8,2), (17,8), (4,3), (5,17), (9,5), (12,16), (16,5) e (19,16) — seguem a decisão de cerca de 8 inimigos por andar; como a imagem não mostra inimigos, as posições são proposta de balanceamento.
 
-**Caminho confirmado:** `S=(21,11)` e `E=(2,11)`. Uma BFS 4-vizinha acha 261 células de piso, todas alcançáveis a partir de `S`, e o caminho mínimo tem 19 passos subindo pela coluna 11. Portanto **existe caminho de S até E**.
+**Caminho confirmado:** `S=(21,11)` e `E=(2,11)`. Uma BFS 4-vizinha acha 261 células de piso (contando `A`), todas alcançáveis a partir de `S`, e o caminho mínimo tem 19 passos subindo pela coluna 11. Portanto **existe caminho de S até E**.
 
 ### 3.3 Objetos, luz, névoa e clima
 
@@ -143,7 +146,7 @@ Legenda: `#` parede, **espaço** piso, `S` início, `E` saída, `A` arqueiro. N�
 - **Luz guia**: pequenos glows amarelos (sprites emissivos) em intervalos de 1,5 m formando a cruz, com pulso sequencial do `S` para o centro e do centro para o `E`; o orbe central usa um point light quente. A luz laranja do canto superior esquerdo (tocha/brasa) reproduz o foco da imagem.
 - Teto baixo, material pouco reflexivo, vinheta forte e HUD com pouca luz. Um pequeno facho frio pode descer da escada do `E` para tornar a saída legível.
 - **Névoa:** `THREE.Fog(0x05070d, 4, 22)` aproximadamente; poeira parada em suspensão (poucas dezenas de pontos) e brasas perto da luz laranja. Clima abafado, sem vento/chuva.
-- **Inimigos:** 2 arqueiros (proposta), em becos laterais. Sua visão continua usando só colisores de cobertura e o relevo; não usar superfícies caminháveis para bloquear visão.
+- **Inimigos:** 8 arqueiros (confirmado: aproximadamente 8 por andar). Sua visão continua usando só colisores de cobertura e o relevo; não usar superfícies caminháveis para bloquear visão.
 - Áudio: drone de tensão/ambiente existente; passos de pedra e impactos de madeira já disponíveis.
 
 ## 4. Fase 2 — Casa
@@ -243,10 +246,10 @@ Critérios para a máscara: a componente conexa de piso deve incluir a entrada s
 ### 5.3 Layout, postos, árvore central e asa-delta
 
 - **Chão**: grama/terra com a trilha amarela e manchas de barro geradas a partir da máscara. Rochas, troncos e pinheiros pequenos são os obstáculos reais da máscara; não usar a cor de folhagem da copa para bloquear o chão.
-- **Quatro postos de comando** em árvores pequenas: plataforma a ~4,2 m, alavanca/sino/brasa no posto. A interação deve ser `E` (ou alvo de flecha — ver pergunta no final); cada posto ativo acende uma luz e marca `flags.post[i]=true`. O portão da árvore central só abre com os quatro ativos.
+- **Quatro postos de comando** em árvores pequenas: plataforma a ~4,2 m, alavanca/sino/brasa no posto. A interação é **E** no teclado ou **Y** no controle; cada posto ativo acende uma luz e marca `flags.post[i]=true`. O portão da árvore central só abre com os quatro ativos.
 - **Árvore central**: tronco com raiz, hélice de 5 voltas × 10 degraus de 0,35 m (≈17 m) e largura de 1,2 m; corrimão e decks usando as ideias já existentes em `vertical.js` (extrair `addRailingArc`, `addLadder`, `makeGlider` para um `tree-kit.js` reutilizável). O portão fica na base, fechando a subida até os quatro postos serem ativados.
-- **Inimigos** (proposta): 4 nos postos, 3 no chão e 2 na escada/topo; total 9. O jogador precisa usar cobertura e flechas, podendo subir a hélice para o topo.
-- **Asa-delta** no topo: reaproveitar `makeGlider`/o comportamento existente de `Player` e `input`; a decolagem finaliza a campanha (ver pergunta). A arte de `room 3` mostra a asa-delta voando à direita, mas o texto pede “no topo”; o plano a coloca na plataforma do topo da árvore central.
+- **Inimigos:** 8 no total (4 nos postos, 2 no chão, 1 na escada e 1 no topo). O jogador precisa usar cobertura e flechas, podendo subir a hélice para o topo.
+- **Asa-delta** no topo: reaproveitar `makeGlider`/o comportamento existente de `Player` e `input`; usar a asa-delta finaliza a campanha (confirmado). A arte de `room 3` mostra a asa-delta voando à direita, mas o texto pede “no topo”; o plano a coloca na plataforma do topo da árvore central.
 - **Névoa/fumaça/clima**: manhã esverdeada e enevoada. `Fog(0x91b2a3, 14, 42)` aproximadamente, sprites/planos transparentes de fumaça baixa girando devagar entre os troncos, partículas de esporos e uma luz direcional clara/difusa. Não usar chuva; usar vento suave nos sprites. O anel vermelho deve continuar legível mesmo com a névoa.
 - Iluminação: luz ambiente fria/verde, luz quente nos postos, duas lanternas na árvore central; as lanternas dos postos ficam mais fortes quando ativados. A asa-delta deve receber um realce de borda para ser vista de longe.
 - **Áudio**: ambiente de floresta/vento existente, drone de mistério, sons de postos ativados e de portão; a mesma lógica de `audio.setCombat`.
@@ -278,12 +281,12 @@ Critérios para a máscara: a componente conexa de piso deve incluir a entrada s
 |---|---|
 | `src/collision.js` | caixas AABB, consulta a `shared.level`, manter visão só com colisores e flechas com superfícies |
 | `src/state.js` | `campaign` (fase, flags, transição), `shared.level` e hooks de interação/alvo |
-| `src/game.js` | menu Campanha, loop do nível ativo, troca de fase, reset, vitória final, visibilidade do vale |
+| `src/game.js` | “Novo jogo/Jogar” inicia a campanha (substitui o vale no menu), loop do nível ativo, troca de fase, reset, vitória final, visibilidade do vale |
 | `src/player.js` | chão/água/limites via runtime; spawn do nível; manter `resolvePlayer` compatível |
 | `src/enemy.js` | `terrainHeight`/`waterDepth` via runtime; `home.y` e colisores do nível; manter F3 |
 | `src/arrows.js` | chão/água via runtime; chamar `shared.level.targets`; flechas do inimigo continuam com a mesma colisão |
 | `src/camera.js` | `surfaceHeight` e luz do sol via runtime; não depender do `world` do vale na campanha |
-| `src/input.js` | `E` genérico: interagir com postos/cadeado; planador e ladders do runtime; F3 continua |
+| `src/input.js` | `E` (teclado) / `Y` (controle) para interagir com postos/cadeado; planador e ladders do runtime; F3 continua |
 | `src/hud.js` | indicar fase/objetivo e contagem de arqueiros do nível; `hudState` continua genérico |
 | `src/map.js` | quando `shared.level` for campanha, usar `campaign-map.js`; não ler `LANDMARKS/WATER/trees` do vale |
 | `src/render-ps1.js` | aplicar/restaurar névoa, exposição e céu do nível (ou expor helper para o manager) |
@@ -301,8 +304,8 @@ Ordem obrigatória: **base de colisão e gerenciador primeiro**, depois uma fase
 
 ### Etapa 2 — Gerenciador de fases + fluxo/menu
 
-- Criar `state.campaign` e `level-manager.js`; botão **Campanha** no menu; carregar fase 0; fade e reset; esconder o grupo do vale; expor `window.__campaign` para testes.
-- Aceite: menu → Porão → Casa → Floresta → próxima ação final; `returnToTitle` restaura o vale; pausa, killcam, morte, reset e troca de fase não deixam flechas, partículas ou inimigos vazando; F3 continua funcionando.
+- Criar `state.campaign` e `level-manager.js`; “Novo jogo/Jogar” inicia a campanha (sem botão/modo separado do vale); carregar fase 0; fade e reset; esconder o grupo do vale; expor `window.__campaign` para testes.
+- Aceite: menu → Porão → Casa → Floresta → asa-delta; `returnToTitle` restaura só o menu; pausa, killcam, morte, reset e troca de fase não deixam flechas, partículas ou inimigos vazando; F3 continua funcionando.
 
 ### Etapa 3 — Parser ASCII + validações
 
@@ -311,7 +314,7 @@ Ordem obrigatória: **base de colisão e gerenciador primeiro**, depois uma fase
 
 ### Etapa 4 — Fase 1 (Porão)
 
-- Construir `porao.js` com as paredes da grade, chão, escada, luz guia, tocha superior esquerda, névoa escura, partículas e 2 arqueiros.
+- Construir `porao.js` com as paredes da grade, chão, escada, luz guia, tocha superior esquerda, névoa escura, partículas e 8 arqueiros.
 - Aceite: o jogador sai de `S`, consegue seguir a luz até `E` em menos de, por exemplo, 90 s (teste automatizado pode teletransportar); paredes colidem; escada aciona a próxima fase; HUD/fog escuros mas legíveis; sem erros de console.
 
 ### Etapa 5 — Fase 2 (Casa)
@@ -326,7 +329,7 @@ Ordem obrigatória: **base de colisão e gerenciador primeiro**, depois uma fase
 
 ### Etapa 7 — Fase 3: postos, árvore central, portão e asa-delta
 
-- Extrair helpers de `vertical.js` para `tree-kit.js`; construir os 4 postos, a hélice, o portão, os 9 arqueiros e o planador no topo.
+- Extrair helpers de `vertical.js` para `tree-kit.js`; construir os 4 postos, a hélice, o portão, os 8 arqueiros e o planador no topo.
 - Aceite: o portão não abre com 0–3 postos e abre com os 4; a hélice é escalável e não deixa cair; cada posto é interagível de forma idempotente; a asa-delta só fica disponível no topo e encerra a campanha; F3/visão continua coerente.
 
 ### Etapa 8 — Atmosfera, HUD/mapa, áudio e transições
@@ -341,7 +344,7 @@ Ordem obrigatória: **base de colisão e gerenciador primeiro**, depois uma fase
 
 ## 8. Riscos e conflitos entre imagens e texto
 
-1. **Inimigos ausentes nas imagens**: `room 1` e `room 2` não mostram arqueiros. As quantidades (2 e 8) e posições `A` são propostas de balanceamento, não cópias da arte.
+1. **Inimigos ausentes nas imagens**: `room 1` e `room 2` não mostram arqueiros. A contagem confirmada é de cerca de 8 por andar; as posições `A` são propostas de balanceamento, não cópias da arte.
 2. **Postos e árvore em `room 3`**: a imagem mostra só duas construções pequenas claras, não quatro; o texto exige quatro. O plano distribui quatro em árvores pequenas e mantém as duas posições legíveis como base.
 3. **Saída e cadeado na Casa**: a top-down não marca `E`, `K` ou `G`. Assumi a porta inferior com placa branca/amarela como `K` e o topo central como `E`; as grades foram postas nos becos sem saída. Isso precisa de confirmação visual/design.
 4. **Cães presos**: as imagens mostram tigelas, camas, ossos, patinhas e grades, mas não mostram cães. Não há modelo/rig de cão no projeto. O plano trata isso como tema/atmosfera; se cães devem aparecer (presos, vivos ou como objetivos), será necessário arte e animação novos.
@@ -352,11 +355,13 @@ Ordem obrigatória: **base de colisão e gerenciador primeiro**, depois uma fase
 9. **Colisão por grade**: converter 24×24 paredes em caixas AABB exige mexer também em `resolvePlayer`/`resolveEnemy`, não só em `firstSolidHitInfo`. Cuidado com cantos, escadas e com a diferença entre visão (sem superfícies) e flechas (com superfícies).
 10. **Máscara de cores**: a imagem tem gradientes, sombras, névoa e perspectiva. A paleta é aproximada; é necessário revisar visualmente a máscara e ter uma versão de depuração. Não aceitar a classificação de cor cegamente.
 11. **Desempenho**: many pinheiros/pedras, fumaça, vários arqueiros e colliders de grade podem pesar com pós-processamento PS1. Usar `InstancedMesh`, agrupar colisores e limitar partículas; medir no browser.
-12. **Escopo/modo**: a campanha pode substituir o Vale atual ou entrar como opção separada. O plano recomenda separar; se for substituição, o botão, save/menu e mapas precisam de decisão diferente.
+12. **Escopo/modo**: a campanha **substitui** o Vale aberto; o menu deve iniciar a campanha. O risco agora é manter o código/mapa antigos apenas como regressão interna, sem deixar controles ou referências do vale vazarem para o fluxo principal.
 13. **Arquivos de referência ausentes no caminho citado**: `assets/reference/levels/` não existia; as imagens estavam fora do repositório. É preciso copiá-las e decidir se entram no build ou só servem de referência.
 
-## 9. Perguntas (até 3)
+## 9. Decisões confirmadas e pendência
 
-1. **Modo de jogo:** a campanha deve substituir o Vale aberto no botão “Jogar”, ou entrar como uma opção separada no menu mantendo o vale atual?
-2. **Inimigos e cães:** posso usar apenas os arqueiros-lontra atuais, com a proposta de **2 no Porão, 8 na Casa e 9 na Floresta**? Além disso, “cães presos” deve aparecer visualmente (novo modelo/rig) ou basta o cenário com tigelas, camas, grades e ossos?
-3. **Postos e final da Fase 3:** os quatro postos são ativados pela tecla `E` ao subir nas árvores, ou devem ser alvos de flecha (alavanca/sino)? E a campanha termina ao pegar a asa-delta no topo da árvore central, ou ainda há uma etapa de voo/descida depois disso?
+- **Modo de jogo:** confirmado que a campanha substitui o Vale aberto.
+- **Inimigos:** confirmado cerca de 8 por andar; o plano usa 8 no Porão, 8 na Casa e 8 na Floresta, com os arqueiros-lontra atuais.
+- **Postos e final:** confirmado que os postos são ativados com `E`/`Y` e que a campanha termina ao usar a asa-delta no topo.
+
+**Pergunta restante (1):** “Cães presos” deve aparecer visualmente com um modelo/rig novo, ou basta o cenário com tigelas, camas, grades, patinhas e ossos?
