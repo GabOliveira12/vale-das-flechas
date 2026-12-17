@@ -33,12 +33,17 @@ const playing = await page.evaluate(() => window.__vale.getState());
 console.log('JOGANDO:', JSON.stringify(playing));
 await page.screenshot({ path: join(root, 'screenshots', 'playing.png') });
 
-// Testa o disparo (aumenta o contador e cria uma flecha).
+// Testa o disparo com carga cheia (botão direito).
 const shotsBefore = playing.shots;
-await page.evaluate(() => window.__vale.shoot());
+await page.evaluate(() => {
+  const p = window.__vale.player;
+  p.charging = true;
+  p.charge = 1.6;
+  window.__vale.shoot();
+});
 await page.waitForTimeout(300);
 const afterShot = await page.evaluate(() => window.__vale.getState());
-console.log('DISPARO:', `shots ${shotsBefore} -> ${afterShot.shots}`);
+console.log('DISPARO (carga cheia):', `shots ${shotsBefore} -> ${afterShot.shots}`);
 
 // Teletransporta para a frente das Ruínas para inspecionar o mundo.
 await page.evaluate(() => window.__vale.teleport(0, 18));

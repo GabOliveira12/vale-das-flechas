@@ -413,6 +413,7 @@ export function animateArcher(rig, p) {
   const sprint = clamp(p.sprint || 0, 0, 1);
   const aim = clamp(p.aim || 0, 0, 1);
   const draw = clamp(p.draw || 0, 0, 1);
+  const shove = clamp(p.shove || 0, 0, 1);
   const ph = p.walkPhase || 0;
   const time = p.time || 0;
 
@@ -447,6 +448,16 @@ export function animateArcher(rig, p) {
   rig.armL.elbow.rotation.x = lerp(-0.16 - move * 0.12, -0.08, aim);
   rig.armR.elbow.rotation.x = lerp(-0.2, -1.85, aim) - draw * 0.15;
   rig.armR.elbow.rotation.z = lerp(0, -0.1, aim) - draw * 0.05;
+
+  // Empurrão: braços estendidos para frente, sem dano.
+  if (shove > 0) {
+    rig.armL.shoulder.rotation.x = lerp(rig.armL.shoulder.rotation.x, -0.7, shove);
+    rig.armL.shoulder.rotation.z = lerp(rig.armL.shoulder.rotation.z, 0.08, shove);
+    rig.armR.shoulder.rotation.x = lerp(rig.armR.shoulder.rotation.x, -0.7, shove);
+    rig.armR.shoulder.rotation.z = lerp(rig.armR.shoulder.rotation.z, -0.08, shove);
+    rig.armL.elbow.rotation.x = lerp(rig.armL.elbow.rotation.x, -1.15, shove);
+    rig.armR.elbow.rotation.x = lerp(rig.armR.elbow.rotation.x, -1.15, shove);
+  }
 
   // Arco: desce na marcha, sobe ao mirar.
   const bowPos = rig.bow.position;

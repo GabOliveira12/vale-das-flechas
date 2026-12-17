@@ -199,6 +199,16 @@ body {
   transform: scale(0.68);
 }
 
+#reticle.charged .dot {
+  background: #ffd76a;
+  box-shadow: 0 0 10px rgba(255, 215, 106, 0.9);
+}
+
+#reticle.charged .ring {
+  border-color: #ffd76a;
+  box-shadow: 0 0 12px rgba(255, 215, 106, 0.8);
+}
+
 /* ---------- Marcador de acerto ---------- */
 #hitmarker {
   position: absolute;

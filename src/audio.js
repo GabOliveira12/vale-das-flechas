@@ -131,6 +131,15 @@ export class AudioEngine {
     this.noise({ dur: 0.2, vol: 0.14, freq: 1200, q: 0.5 });
   }
 
+  draw() {
+    this.noise({ dur: 0.05, vol: 0.05, freq: 900, q: 8, type: 'bandpass' });
+  }
+
+  shove() {
+    this.noise({ dur: 0.18, vol: 0.16, freq: 520, q: 0.6 });
+    this.tone({ freq: 95, end: 40, type: 'sine', dur: 0.16, vol: 0.14 });
+  }
+
   win() {
     const notes = [523, 659, 784, 1047];
     notes.forEach((f, i) => this.tone({ freq: f, type: 'triangle', dur: 0.32, vol: 0.2, delay: i * 0.14 }));

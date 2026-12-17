@@ -24,6 +24,13 @@ const FORWARD = new THREE.Vector3(0, 0, 1);
 const DETECT_RANGE = 30;
 const LEASH_RANGE = 24;
 const PLAYER_RADIUS = 0.42;
+const MAX_CHARGE = 1.6;
+const CHARGE_MIN_SPEED = 24;
+const CHARGE_MAX_SPEED = 64;
+const ARROW_GRAVITY = 8.0;
+const SHOVE_RANGE = 2.6;
+const SHOVE_COOLDOWN = 0.6;
+const SHOVE_STRENGTH = 5.5;
 
 // ---- Elementos da interface --------------------------------------------
 const canvas = document.querySelector('#game-canvas');
@@ -69,7 +76,8 @@ const state = {
 // Câmera (terceira pessoa orbitável).
 let camYaw = Math.PI;
 let camPitch = 0.28;
-const camDistBase = 7.2;
+const camDistBase = 5.4;
+const CAM_SHOULDER = 0.85;
 let camDist = camDistBase;
 let camShake = 0;
 let shakeX = 0;
@@ -81,8 +89,6 @@ let debugCam = null;
 
 // Input.
 const keys = new Set();
-let shooting = false;
-let aimHeld = false;
 
 // Entidades.
 const enemies = [];
@@ -322,9 +328,13 @@ class Player {
     this.moveAmount = 0;
     this.walkPhase = 0;
     this.cooldown = 0;
-    this.recoil = 0;
     this.aimBlend = 0;
     this.draw = 0;
+    this.charging = false;
+    this.charge = 0;
+    this.shove = 0;
+    this.shoveTimer = 0;
+    this.shoveCooldown = 0;
     this.health = MAX_HEALTH;
     this.dead = false;
     this.invuln = 0;
@@ -344,9 +354,13 @@ class Player {
     this.moveAmount = 0;
     this.walkPhase = 0;
     this.cooldown = 0;
-    this.recoil = 0;
     this.aimBlend = 0;
     this.draw = 0;
+    this.charging = false;
+    this.charge = 0;
+    this.shove = 0;
+    this.shoveTimer = 0;
+    this.shoveCooldown = 0;
     this.health = MAX_HEALTH;
     this.dead = false;
     this.invuln = 0;
@@ -389,7 +403,7 @@ class Player {
 
       const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
       const inWater = waterDepth(this.pos.x, this.pos.z) > 0.08;
-      const targetSpeed = (aimHeld ? 0.62 : 1) * (sprint ? 8.6 : 6.0) * (inWater ? 0.55 : 1);
+      const targetSpeed = (this.charging ? 0.62 : 1) * (sprint ? 8.6 : 6.0) * (inWater ? 0.55 : 1);
       const desired = move.multiplyScalar(targetSpeed);
       this.vel.x = damp(this.vel.x, desired.x, 10, dt);
       this.vel.z = damp(this.vel.z, desired.z, 10, dt);
@@ -447,15 +461,24 @@ class Player {
       }
     }
 
-    this.aimBlend = damp(this.aimBlend, aimHeld || this.recoil > 0 ? 1 : 0, 12, dt);
-    this.draw = aimHeld && this.cooldown <= 0 ? 0.75 : 0;
-    this.recoil = Math.max(0, this.recoil - dt * 3);
+    // Carga do arco (botão direito).
+    if (control && this.charging) {
+      this.charge = Math.min(this.charge + dt, MAX_CHARGE);
+    } else if (!this.charging) {
+      this.charge = 0;
+    }
+    this.draw = this.charging ? clamp(this.charge / MAX_CHARGE, 0, 1) : 0;
+
+    this.aimBlend = damp(this.aimBlend, this.charging ? 1 : 0, 12, dt);
     this.cooldown = Math.max(0, this.cooldown - dt);
     this.invuln = Math.max(0, this.invuln - dt);
     this.flash = Math.max(0, this.flash - dt * 3.2);
+    this.shoveTimer = Math.max(0, this.shoveTimer - dt);
+    this.shoveCooldown = Math.max(0, this.shoveCooldown - dt);
+    this.shove = this.shoveTimer > 0 ? clamp(this.shoveTimer / 0.22, 0, 1) : 0;
 
     if (this.flash > 0) flashCharacter(this.rig, this.flash);
-    setNockedVisible(this.rig, this.cooldown <= 0.06);
+    setNockedVisible(this.rig, this.charging || this.cooldown <= 0.06);
 
     animateArcher(this.rig, {
       walkPhase: this.walkPhase,
@@ -463,6 +486,7 @@ class Player {
       sprint: this.speed > 7 ? 1 : 0,
       aim: this.aimBlend,
       draw: this.draw,
+      shove: this.shove,
       grounded: this.grounded,
       time,
     });
@@ -603,6 +627,7 @@ class Archer {
     this.strafeTimer = 1.5;
     this.deathT = 0;
     this.alertMarkTimer = 0;
+    this.knock = new THREE.Vector2();
     this.bar = createHealthBar();
     scene.add(this.bar.group);
     this.aimLine = createAimLine();
@@ -624,6 +649,7 @@ class Archer {
     this.drawing = false;
     this.draw = 0;
     this.deathT = 0;
+    this.knock.set(0, 0);
     this.yaw = Math.random() * Math.PI * 2;
     this.rig.root.visible = true;
     this.rig.root.position.copy(this.pos);
@@ -787,11 +813,18 @@ class Archer {
       }
     }
 
-    // Movimento.
+    // Movimento (com empurrão do jogador).
     const prevX = this.pos.x;
     const prevZ = this.pos.z;
-    this.pos.x += moveX * speed * dt;
-    this.pos.z += moveZ * speed * dt;
+    if (this.knock.lengthSq() > 0.02) {
+      this.pos.x += this.knock.x * dt;
+      this.pos.z += this.knock.y * dt;
+      this.knock.multiplyScalar(Math.exp(-6 * dt));
+      if (this.knock.lengthSq() < 0.04) this.knock.set(0, 0);
+    } else {
+      this.pos.x += moveX * speed * dt;
+      this.pos.z += moveZ * speed * dt;
+    }
     resolveEnemy(this, prevX, prevZ);
     const r = Math.hypot(this.pos.x, this.pos.z);
     if (r > PLAY_RADIUS) {
@@ -843,6 +876,19 @@ class Archer {
       this.aimLine.material.opacity = clamp(this.draw / this.drawDuration * 1.4, 0, 1) * 0.55;
     } else if (this.aimLine) {
       this.aimLine.visible = false;
+    }
+  }
+
+  applyKnockback(x, z) {
+    this.knock.set(x, z);
+    this.stagger = Math.max(this.stagger, 0.18);
+  }
+
+  interruptDraw() {
+    if (this.drawing) {
+      this.drawing = false;
+      this.draw = 0;
+      this.cooldown = 0.9;
     }
   }
 
@@ -917,29 +963,17 @@ function spatialVolume(dist) {
 
 // ---- Câmera --------------------------------------------------------------
 function updateCamera(dt) {
-  const target = new THREE.Vector3(player.pos.x, player.pos.y + 1.55, player.pos.z);
   if (debugCam) {
     camYaw = debugCam.yaw;
     camPitch = debugCam.pitch;
     camDist = debugCam.dist;
-    const right = new THREE.Vector3(-Math.cos(camYaw), 0, Math.sin(camYaw));
-    target.addScaledVector(right, 0.55);
-    const cosP = Math.cos(camPitch);
-    const sinP = Math.sin(camPitch);
-    const dir = new THREE.Vector3(Math.sin(camYaw) * cosP, -sinP, Math.cos(camYaw) * cosP);
-    const desired = target.clone().sub(dir.clone().multiplyScalar(camDist));
-    const ground = surfaceHeight(desired.x, desired.z) + 0.45;
-    if (desired.y < ground) desired.y = ground;
-    camera.position.copy(desired);
-    camera.lookAt(target);
-    return;
   }
+  const target = new THREE.Vector3(player.pos.x, player.pos.y + 1.55, player.pos.z);
   const right = new THREE.Vector3(-Math.cos(camYaw), 0, Math.sin(camYaw));
-  target.addScaledVector(right, player.aimBlend > 0.5 ? 0.72 : 0.55);
+  target.addScaledVector(right, CAM_SHOULDER);
   const cosP = Math.cos(camPitch);
   const sinP = Math.sin(camPitch);
   const dir = new THREE.Vector3(Math.sin(camYaw) * cosP, -sinP, Math.cos(camYaw) * cosP);
-  camDist = lerp(camDist, player.aimBlend > 0.5 ? 5.4 : camDistBase, 0.15);
   const desired = target.clone().sub(dir.clone().multiplyScalar(camDist));
 
   const ground = surfaceHeight(desired.x, desired.z) + 0.45;
@@ -1015,21 +1049,52 @@ function hitmarker() {
 }
 
 // ---- Tiros ---------------------------------------------------------------
-function shootPlayer() {
+function releaseArrow() {
   if (state.mode !== 'playing' || player.dead || state.endTimer > 0) return;
-  if (player.cooldown > 0) return;
-  player.cooldown = 0.5;
-  player.recoil = 0.35;
+  if (!player.charging) return;
+  const ratio = clamp(player.charge / MAX_CHARGE, 0, 1);
+  const speed = lerp(CHARGE_MIN_SPEED, CHARGE_MAX_SPEED, ratio);
+  player.charging = false;
+  player.charge = 0;
+  player.cooldown = 0.35;
   state.shots++;
-  audio.shoot();
+  audio.shoot(0.7 + ratio * 0.4);
 
   const origin = player.bowWorldPosition(new THREE.Vector3());
   const aimDir = new THREE.Vector3();
   camera.getWorldDirection(aimDir);
   const dist = computeAimDistance(camera.position, aimDir);
   const aimPoint = camera.position.clone().addScaledVector(aimDir, dist);
-  const dir = solveBallistic(origin, aimPoint, 58, 3.5);
-  spawnArrow('player', origin, dir, 58, 3.5, 50, null);
+  const dir = aimPoint.sub(origin).normalize();
+  spawnArrow('player', origin, dir, speed, ARROW_GRAVITY, 50, null);
+}
+
+function tryShove() {
+  if (state.mode !== 'playing' || player.dead || state.endTimer > 0) return;
+  if (player.shoveCooldown > 0) return;
+  player.shoveCooldown = SHOVE_COOLDOWN;
+  player.shoveTimer = 0.22;
+  audio.shove();
+
+  const fx = Math.sin(camYaw);
+  const fz = Math.cos(camYaw);
+  let hitAny = false;
+  for (const e of enemies) {
+    if (!e.alive) continue;
+    const dx = e.pos.x - player.pos.x;
+    const dz = e.pos.z - player.pos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > SHOVE_RANGE) continue;
+    const fwd = (dx * fx + dz * fz) / (dist || 1);
+    if (fwd < 0.1) continue;
+    const nx = dx / (dist || 1);
+    const nz = dz / (dist || 1);
+    e.applyKnockback(nx * SHOVE_STRENGTH, nz * SHOVE_STRENGTH);
+    e.interruptDraw();
+    spawnBurst(new THREE.Vector3(e.pos.x, e.pos.y + 1.3, e.pos.z), [0xd8cbb2, 0x9a917c], 5, { speed: 2.2, gravity: -5 });
+    hitAny = true;
+  }
+  if (hitAny) addShake(0.18);
 }
 
 function updateArrows(dt) {
@@ -1146,7 +1211,7 @@ function overlayMarkup(kind) {
       <div class="panel panel-menu">
         <div class="eyebrow"><span class="dot"></span> Protótipo jogável · 5 min</div>
         <h1>Vale das<br><em>Flechas</em></h1>
-        <p class="lead">Um pequeno mundo aberto ao entardecer. Seis arqueiros mascarados guardam o vale. Você tem um arco, cinco corações e nenhuma pressa.</p>
+        <p class="lead">Um pequeno mundo aberto ao entardecer. Seis arqueiros mascarados guardam o vale. Segure o botão direito para armar o arco, solte para atirar e use o botão esquerdo para empurrar os inimigos.</p>
         <div class="actions">
           <button class="btn-primary" data-action="start">Começar a explorar <span class="arr">→</span></button>
           ${sound}
@@ -1154,9 +1219,10 @@ function overlayMarkup(kind) {
         <div class="howto">
           <div class="kbd-row"><span class="kbd">WASD</span> mover</div>
           <div class="kbd-row"><span class="kbd">Mouse</span> mirar</div>
-          <div class="kbd-row"><span class="kbd">Clique</span> atirar</div>
-          <div class="kbd-row"><span class="kbd">Shift</span> correr</div>
-          <div class="kbd-row"><span class="kbd">Espaço</span> pular</div>
+          <div class="kbd-row"><span class="kbd">Clique dir.</span> segurar pra armar</div>
+          <div class="kbd-row"><span class="kbd">Soltar dir.</span> atirar</div>
+          <div class="kbd-row"><span class="kbd">Clique esq.</span> empurrar</div>
+          <div class="kbd-row"><span class="kbd">Shift</span> correr · <span class="kbd">Espaço</span> pular</div>
           <div class="kbd-row"><span class="kbd">Esc</span> pausar · <span class="kbd">R</span> reiniciar</div>
         </div>
         <p class="footnote">Feito para teclado e mouse. Use fones para a trilha ambiente.</p>
@@ -1244,14 +1310,16 @@ function resetGame() {
   camPitch = 0.28;
   camDist = camDistBase;
   camShake = 0;
-  aimHeld = false;
-  shooting = false;
   updateHUD();
 }
 
 function pauseGame() {
   if (state.mode !== 'playing') return;
   state.mode = 'paused';
+  if (player) {
+    player.charging = false;
+    player.charge = 0;
+  }
   if (document.pointerLockElement) document.exitPointerLock();
   showOverlay('paused');
 }
@@ -1267,6 +1335,10 @@ function triggerWin() {
   state.endTimer = 1.0;
   state.endKind = 'won';
   player.controlLocked = true;
+  if (player) {
+    player.charging = false;
+    player.charge = 0;
+  }
 }
 
 function triggerLoss() {
@@ -1274,6 +1346,10 @@ function triggerLoss() {
   state.endTimer = 1.0;
   state.endKind = 'lost';
   player.controlLocked = true;
+  if (player) {
+    player.charging = false;
+    player.charge = 0;
+  }
   addShake(0.7);
   vignetteFlash(0.75);
 }
@@ -1331,14 +1407,21 @@ function onMouseMove(e) {
 }
 
 function onMouseDown(e) {
-  if (state.mode !== 'playing') return;
-  if (e.button === 0) shooting = true;
-  if (e.button === 2) aimHeld = true;
+  if (state.mode !== 'playing' || state.endTimer > 0 || player.dead) return;
+  if (e.button === 0) tryShove();
+  if (e.button === 2) {
+    player.charging = true;
+    player.charge = 0;
+    audio.draw();
+  }
 }
 
 function onMouseUp(e) {
-  if (e.button === 0) shooting = false;
-  if (e.button === 2) aimHeld = false;
+  if (e.button === 2) {
+    releaseArrow();
+    player.charging = false;
+    player.charge = 0;
+  }
 }
 
 function onContextMenu(e) {
@@ -1394,7 +1477,6 @@ function loop(now) {
     player.update(dt, time);
     updateCamera(dt);
     updateSunlight(player.pos);
-    if (shooting && state.endTimer <= 0 && !player.dead) shootPlayer();
     updateEnemies(dt, time, true);
     updateArrows(dt);
     updateParticles(dt);
@@ -1426,7 +1508,8 @@ function updateReticle() {
     }
   }
   reticleEl.classList.toggle('enemy', targeting);
-  reticleEl.classList.toggle('aiming', aimHeld);
+  reticleEl.classList.toggle('aiming', player.charging);
+  reticleEl.classList.toggle('charged', player.charging && player.charge >= MAX_CHARGE);
 }
 
 // ---- Inicialização -------------------------------------------------------
@@ -1478,7 +1561,8 @@ init();
 window.__vale = {
   startGame,
   resetGame,
-  shoot: shootPlayer,
+  shoot: releaseArrow,
+  shove: tryShove,
   getState: () => ({
     mode: state.mode,
     health: player?.health,
@@ -1506,7 +1590,7 @@ window.__vale = {
       const camPos = new THREE.Vector3();
       for (let i = 0; i < 10; i++) {
         const right = new THREE.Vector3(-Math.cos(camYaw), 0, Math.sin(camYaw));
-        target.set(player.pos.x, player.pos.y + 1.55, player.pos.z).addScaledVector(right, 0.55);
+        target.set(player.pos.x, player.pos.y + 1.55, player.pos.z).addScaledVector(right, CAM_SHOULDER);
         const cp = Math.cos(camPitch);
         const sp = Math.sin(camPitch);
         dir.set(Math.sin(camYaw) * cp, -sp, Math.cos(camYaw) * cp);
