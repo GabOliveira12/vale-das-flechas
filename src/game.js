@@ -632,6 +632,7 @@ class Player {
       shove: this.shove,
       grounded: this.grounded,
       time,
+      dt,
     });
 
     this.rig.root.position.copy(this.pos);
@@ -1035,6 +1036,7 @@ class Archer {
       draw: drawBlend,
       grounded: true,
       time,
+      dt,
     });
     setNockedVisible(this.rig, this.alerted && (this.drawing || this.cooldown < 0.15));
 

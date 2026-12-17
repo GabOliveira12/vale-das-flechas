@@ -82,7 +82,7 @@ js = js.replace(/<\/script>/gi, '<\\/script>');
 
 // O GLB do arqueiro vai embutido em base64 para funcionar também abrindo o
 // index.html direto (file://), onde fetch/XHR são bloqueados pelo navegador.
-const archerB64 = readFileSync(join(root, 'assets/models/archer.glb')).toString('base64');
+const archerB64 = readFileSync(join(root, 'assets/models/archer_rigged.glb')).toString('base64');
 
 let html = readFileSync(join(src, 'index.template.html'), 'utf8');
 html = html

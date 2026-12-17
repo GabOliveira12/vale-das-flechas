@@ -35,7 +35,7 @@ Objetivo: derrotar os **6 arqueiros** espalhados pelo vale. Você tem **5 coraç
 - [`index.html`](./index.html) — o jogo completo (Three.js, fontes, áudio e o modelo do arqueiro embutidos).
 - [`PROMPT.md`](./PROMPT.md) — o prompt reutilizável para pedir este jogo.
 - `src/` — código-fonte dividido em módulos (mundo, personagens, áudio, lógica e pós-processamento PS1).
-- `assets/` — áudio, modelo 3D decimado do arqueiro e imagens de referência/HUD.
+- `assets/` — áudio, imagens de referência/HUD e os modelos do arqueiro: `archer.glb` (malha estática) e `archer_rigged.glb` (rigado com esqueleto de 23 ossos e clipes Idle/Walk/Jog/Sprint/Aim_Start/Aim_Draw).
 - `build.mjs` — gera o `index.html` a partir de `src/`.
 - `tests/smoke.mjs` — teste de fumaça no Chrome headless.
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { clamp, lerp } from './config.js';
 
 let archerTemplate = null;
@@ -510,12 +511,16 @@ export function animateArcher(rig, p) {
   rig.head.rotation.y = Math.sin(ph) * 0.04 * move * (1 - aim) - aim * 0.04;
 }
 
+const _aimTempQuat = new THREE.Quaternion();
+const _aimTempVec = new THREE.Vector3();
+
 function createGlbRig(template, enemy) {
   const root = new THREE.Group();
   const visual = new THREE.Group();
   root.add(visual);
 
-  const model = template.scene.clone(true);
+  // SkeletonUtils.clone preserva o esqueleto nos SkinnedMesh.
+  const model = cloneSkeleton(template.scene);
   visual.add(model);
 
   const materials = [];
@@ -523,6 +528,7 @@ function createGlbRig(template, enemy) {
     if (!o.isMesh) return;
     o.castShadow = true;
     o.receiveShadow = true;
+    o.frustumCulled = false;
     const list = Array.isArray(o.material) ? o.material : [o.material];
     const cloned = list.map((src) => {
       const m = src.clone();
@@ -548,10 +554,68 @@ function createGlbRig(template, enemy) {
     o.material = cloned.length === 1 ? cloned[0] : cloned;
   });
 
-  // Ponto aproximado de onde a flecha sai (mão do arco).
+  // Mistura das animações esqueléticas (Idle/Walk/Jog/Sprint).
+  const mixer = new THREE.AnimationMixer(model);
+  const actions = {};
+  const locomotion = ['Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop'];
+  for (const clip of template.animations || []) {
+    if (!locomotion.includes(clip.name)) continue;
+    const action = mixer.clipAction(clip);
+    action.enabled = true;
+    action.setEffectiveWeight(0);
+    action.play();
+    actions[clip.name] = action;
+  }
+  if (actions.Idle_Loop) actions.Idle_Loop.setEffectiveWeight(1);
+
+  // Rotações locais das poses de arco (lidas dos clipes Aim_Start/Aim_Draw).
+  const aimBones = ['upperarm_r', 'lowerarm_r', 'hand_r', 'upperarm_l', 'lowerarm_l', 'hand_l'];
+  const aimStart = {};
+  const aimDraw = {};
+  const clipStart = (template.animations || []).find((c) => c.name === 'Aim_Start');
+  const clipDraw = (template.animations || []).find((c) => c.name === 'Aim_Draw');
+  const readQuat = (clip, bone) => {
+    if (!clip) return null;
+    const tr = clip.tracks.find((t) => t.name === `${bone}.quaternion`);
+    if (!tr) return null;
+    return new THREE.Quaternion(tr.values[0], tr.values[1], tr.values[2], tr.values[3]);
+  };
+  const aimBoneObjects = {};
+  for (const b of aimBones) {
+    const qs = readQuat(clipStart, b);
+    const qd = readQuat(clipDraw, b);
+    if (qs) aimStart[b] = qs;
+    if (qd) aimDraw[b] = qd;
+    const obj = model.getObjectByName(b);
+    if (obj) aimBoneObjects[b] = obj;
+  }
+
+  const handR = model.getObjectByName('hand_r');
   const bow = new THREE.Object3D();
-  bow.position.set(-0.5, 1.05, 0.3);
+  bow.position.set(-0.45, 1.15, 0.3);
   root.add(bow);
+
+  // Flecha encaixada (aparece só mirado; recua conforme a carga).
+  const nocked = new THREE.Group();
+  const shaftMat = new THREE.MeshStandardMaterial({ color: 0xd8c59f, roughness: 0.85, flatShading: true });
+  const tipMat = new THREE.MeshStandardMaterial({ color: 0xcbd5dd, roughness: 0.4, metalness: 0.3, flatShading: true });
+  const fletchMat = new THREE.MeshStandardMaterial({ color: 0xeee5cf, roughness: 0.9, flatShading: true });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.75, 4), shaftMat);
+  shaft.rotation.x = Math.PI / 2;
+  nocked.add(shaft);
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.13, 4), tipMat);
+  tip.rotation.x = Math.PI / 2;
+  tip.position.z = 0.43;
+  nocked.add(tip);
+  const fl1 = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, 0.012), fletchMat);
+  fl1.position.z = -0.34;
+  nocked.add(fl1);
+  const fl2 = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, 0.012), fletchMat);
+  fl2.position.z = -0.34;
+  fl2.rotation.z = Math.PI / 2;
+  nocked.add(fl2);
+  nocked.visible = false;
+  root.add(nocked);
 
   return {
     kind: 'glb',
@@ -560,48 +624,107 @@ function createGlbRig(template, enemy) {
     bow,
     materials,
     isEnemy: enemy,
-    nocked: null,
+    nocked,
+    nockedRequested: false,
+    mixer,
+    actions,
+    aimStart,
+    aimDraw,
+    aimBoneObjects,
+    handR,
   };
 }
 
 function animateGlbArcher(rig, p) {
   const time = p.time || 0;
+  const dt = p.dt === undefined ? 0 : p.dt;
   const move = clamp(p.move || 0, 0, 1.25);
   const aim = clamp(p.aim || 0, 0, 1);
+  const draw = clamp(p.draw || 0, 0, 1);
   const shove = clamp(p.shove || 0, 0, 1);
   const sprint = clamp(p.sprint || 0, 0, 1);
   const ph = p.walkPhase || 0;
 
-  const u = (((ph / (Math.PI * 2)) % 1) + 1) % 1;
-  let clip = 'idle';
-  let phaseU = (time * 0.4) % 1;
+  let key = 'Idle_Loop';
+  let curveKey = 'idle';
   if (sprint > 0.5) {
-    clip = 'sprint';
-    phaseU = u;
+    key = 'Sprint_Loop';
+    curveKey = 'sprint';
   } else if (move > 0.75) {
-    clip = 'jog';
-    phaseU = u;
+    key = 'Jog_Fwd_Loop';
+    curveKey = 'jog';
   } else if (move > 0.1) {
-    clip = 'walk';
-    phaseU = u;
+    key = 'Walk_Loop';
+    curveKey = 'walk';
   }
-  const curveBob = sampleCurve(MOTION_BOB[clip], phaseU) * 1.15;
-  const bob = curveBob + Math.abs(Math.sin(ph)) * 0.025 * move;
+
+  // Crossfade entre os clipes de locomoção.
+  const k = 1 - Math.exp(-10 * Math.max(dt, 0.0001));
+  for (const [name, action] of Object.entries(rig.actions)) {
+    const target = name === key ? 1 : 0;
+    const w = action.getEffectiveWeight();
+    const nw = w + (target - w) * k;
+    action.setEffectiveWeight(nw < 0.001 ? 0 : nw);
+  }
+  if (rig.actions.Walk_Loop) rig.actions.Walk_Loop.timeScale = 1.15;
+  if (rig.actions.Jog_Fwd_Loop) rig.actions.Jog_Fwd_Loop.timeScale = 1.25;
+  if (rig.actions.Sprint_Loop) rig.actions.Sprint_Loop.timeScale = 1.35;
+  if (rig.actions.Idle_Loop) rig.actions.Idle_Loop.timeScale = 1.0;
+
+  if (rig.mixer) rig.mixer.update(dt);
+
+  // Sobrepõe os braços com a pose de arco (mira -> puxada).
+  if (aim > 0.001) {
+    for (const [bname, qStart] of Object.entries(rig.aimStart)) {
+      const bone = rig.aimBoneObjects[bname];
+      if (!bone) continue;
+      const qDraw = rig.aimDraw[bname] || qStart;
+      _aimTempQuat.copy(qStart).slerp(qDraw, draw);
+      bone.quaternion.slerp(_aimTempQuat, aim);
+    }
+  }
+
+  // Ponto de saída da flecha: acompanha a mão direita (do arco) e o desenho.
+  if (rig.handR) {
+    rig.handR.getWorldPosition(_aimTempVec);
+    rig.root.worldToLocal(_aimTempVec);
+    rig.bow.position.copy(_aimTempVec);
+    rig.bow.position.z += 0.12;
+    rig.bow.position.y += 0.04;
+  }
+  if (rig.nocked) {
+    rig.nocked.position.copy(rig.bow.position);
+    rig.nocked.position.y += 0.02;
+    rig.nocked.position.z -= draw * 0.32;
+    rig.nocked.visible = rig.nockedRequested && aim > 0.15;
+  }
+
+  // Balanço do corpo + exageros (dash, empurrão, mira, pulo).
+  const active = rig.actions[key];
+  let phaseU = 0;
+  if (active) {
+    const dur = active.getClip().duration || 1;
+    phaseU = ((active.time / dur) % 1 + 1) % 1;
+  }
+  const curveBob = sampleCurve(MOTION_BOB[curveKey], phaseU) * 1.15;
   const breathe = Math.sin(time * 1.8) * 0.008 * (1 - Math.min(1, move));
   rig.visual.position.set(
-    Math.sin(ph) * 0.02 * move,
-    bob + breathe - shove * 0.04,
+    Math.sin(ph) * 0.012 * move,
+    curveBob + breathe - shove * 0.04,
     shove * 0.24,
   );
-  rig.visual.rotation.x = move * 0.045 + sprint * 0.14 + aim * 0.06 + shove * 0.2;
-  rig.visual.rotation.z = Math.sin(ph) * 0.05 * move + Math.sin(time * 1.1) * 0.007;
-  rig.visual.rotation.y = Math.sin(ph) * 0.035 * move;
+  rig.visual.rotation.x = move * 0.02 + sprint * 0.10 + aim * 0.04 + shove * 0.2;
+  rig.visual.rotation.z = Math.sin(ph) * 0.025 * move;
+  rig.visual.rotation.y = Math.sin(ph) * 0.02 * move;
   rig.visual.scale.set(1 + shove * 0.03, 1 - shove * 0.05, 1);
-  if (p.grounded === false) rig.visual.rotation.x = -0.08;
+  if (p.grounded === false) rig.visual.rotation.x = -0.05;
 }
 
 export function setNockedVisible(rig, visible) {
-  if (rig.kind === 'glb') return;
+  if (rig.kind === 'glb') {
+    rig.nockedRequested = visible;
+    return;
+  }
   rig.nocked.visible = visible;
 }
 
