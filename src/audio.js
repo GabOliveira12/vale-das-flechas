@@ -274,6 +274,11 @@ export class AudioEngine {
     this.tone({ freq: 220, end: 90, type: 'sine', dur: 0.22, vol: 0.12 });
   }
 
+  faint() {
+    this.noise({ dur: 0.3, vol: 0.16, freq: 250, q: 0.7 });
+    this.tone({ freq: 160, end: 55, type: 'sawtooth', dur: 0.4, vol: 0.16 });
+  }
+
   win() {
     const notes = [523, 659, 784, 1047];
     notes.forEach((f, i) => this.tone({ freq: f, type: 'triangle', dur: 0.32, vol: 0.2, delay: i * 0.14 }));

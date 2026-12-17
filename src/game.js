@@ -34,6 +34,11 @@ const SHOVE_STRENGTH = 5.5;
 const DASH_SPEED = 17;
 const DASH_DURATION = 0.16;
 const DASH_COOLDOWN = 0.7;
+const BASE_FOV = 58;
+const MAX_ZOOM = 0.7;
+const SLOW_MIN = 0.35;
+const FAINT_TIME = 3.5;
+const FAINT_DOWN_TIME = 2.0;
 
 // ---- Elementos da interface --------------------------------------------
 const canvas = document.querySelector('#game-canvas');
@@ -60,7 +65,7 @@ renderer.toneMappingExposure = 1.12;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 700);
+const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, 700);
 camera.position.set(0, 16, 42);
 
 const world = createWorld(scene);
@@ -85,6 +90,7 @@ const camDistBase = 4.3;
 const CAM_SHOULDER = 1.0;
 let camDist = camDistBase;
 let camShake = 0;
+let currentFov = BASE_FOV;
 let shakeX = 0;
 let shakeY = 0;
 let menuAngle = 0;
@@ -350,6 +356,9 @@ class Player {
     this.flash = 0;
     this.stepTimer = 0;
     this.deathT = 0;
+    this.holdTime = 0;
+    this.fainted = false;
+    this.faintTimer = 0;
     this.reset();
   }
 
@@ -380,6 +389,9 @@ class Player {
     this.flash = 0;
     this.stepTimer = 0;
     this.deathT = 0;
+    this.holdTime = 0;
+    this.fainted = false;
+    this.faintTimer = 0;
     this.rig.root.visible = true;
     this.rig.visual.rotation.x = 0;
     this.rig.visual.position.y = 0;
@@ -387,11 +399,25 @@ class Player {
     this.rig.root.rotation.y = this.yaw;
   }
 
-  update(dt, time) {
+  update(dt, realDt, time) {
     if (this.dead) {
       this.deathT += dt;
       this.pos.y = playerGroundHeight(this.pos.x, this.pos.z);
       this.rig.visual.rotation.x = -1.3 * clamp(this.deathT / 0.5, 0, 1);
+      this.rig.root.position.copy(this.pos);
+      this.rig.root.rotation.y = this.yaw;
+      return;
+    }
+
+    if (this.fainted) {
+      this.faintTimer -= dt;
+      const fall = clamp((FAINT_DOWN_TIME - this.faintTimer) / 0.3, 0, 1);
+      this.rig.visual.rotation.x = -1.35 * fall;
+      if (this.faintTimer <= 0) {
+        this.fainted = false;
+        this.faintTimer = 0;
+        this.rig.visual.rotation.x = 0;
+      }
       this.rig.root.position.copy(this.pos);
       this.rig.root.rotation.y = this.yaw;
       return;
@@ -484,9 +510,15 @@ class Player {
 
     // Carga do arco (botão direito).
     if (control && this.charging) {
-      this.charge = Math.min(this.charge + dt, MAX_CHARGE);
+      this.charge = Math.min(this.charge + realDt, MAX_CHARGE);
+      this.holdTime += realDt;
+      if (this.holdTime >= FAINT_TIME) {
+        this.faint();
+        return;
+      }
     } else if (!this.charging) {
       this.charge = 0;
+      this.holdTime = 0;
     }
     this.draw = this.charging ? clamp(this.charge / MAX_CHARGE, 0, 1) : 0;
 
@@ -538,7 +570,7 @@ class Player {
   }
 
   dash() {
-    if (this.dead || this.dashCooldown > 0) return;
+    if (this.dead || this.fainted || this.dashCooldown > 0) return;
     this.dashCooldown = DASH_COOLDOWN;
     this.dashTimer = DASH_DURATION;
     let dx;
@@ -553,6 +585,31 @@ class Player {
     const len = Math.hypot(dx, dz) || 1;
     this.dashVel.set((dx / len) * DASH_SPEED, (dz / len) * DASH_SPEED);
     audio.dash();
+  }
+
+  faint() {
+    this.fainted = true;
+    this.faintTimer = FAINT_DOWN_TIME;
+    this.charging = false;
+    this.charge = 0;
+    this.holdTime = 0;
+    this.draw = 0;
+    this.aimBlend = 0;
+    audio.faint();
+    addShake(0.35);
+    vignetteFlash(0.4);
+    animateArcher(this.rig, {
+      walkPhase: 0,
+      move: 0,
+      sprint: 0,
+      aim: 0,
+      draw: 0,
+      shove: 0,
+      grounded: true,
+      time: 0,
+    });
+    setNockedVisible(this.rig, false);
+    spawnBurst(new THREE.Vector3(this.pos.x, this.pos.y + 0.3, this.pos.z), [0x9a917c, 0x7b7462], 6, { speed: 1.6, gravity: -6 });
   }
 }
 
@@ -1001,7 +1058,7 @@ function spatialVolume(dist) {
 }
 
 // ---- Câmera --------------------------------------------------------------
-function updateCamera(dt) {
+function updateCamera(dt, realDt) {
   if (debugCam) {
     camYaw = debugCam.yaw;
     camPitch = debugCam.pitch;
@@ -1032,6 +1089,12 @@ function updateCamera(dt) {
 
   camera.position.lerp(desired, 1 - Math.exp(-16 * dt));
   camera.lookAt(target);
+
+  const zoomRatio = player.charging && !player.dead && !player.fainted ? clamp(player.charge / MAX_CHARGE, 0, 1) : 0;
+  const targetFov = lerp(BASE_FOV, BASE_FOV * MAX_ZOOM, zoomRatio);
+  currentFov = damp(currentFov, targetFov, 12, realDt);
+  camera.fov = currentFov;
+  camera.updateProjectionMatrix();
 }
 
 function updateSunlight(targetPos) {
@@ -1042,6 +1105,14 @@ function updateSunlight(targetPos) {
 
 function addShake(v) {
   camShake = Math.max(camShake, v);
+}
+
+function computeTimeScale() {
+  if (player && player.charging && !player.dead && !player.fainted && state.mode === 'playing') {
+    const ratio = clamp(player.charge / MAX_CHARGE, 0, 1);
+    return 1 - (1 - SLOW_MIN) * Math.pow(ratio, 3);
+  }
+  return 1;
 }
 
 // ---- HUD -----------------------------------------------------------------
@@ -1089,7 +1160,7 @@ function hitmarker() {
 
 // ---- Tiros ---------------------------------------------------------------
 function releaseArrow() {
-  if (state.mode !== 'playing' || player.dead || state.endTimer > 0) return;
+  if (state.mode !== 'playing' || player.dead || player.fainted || state.endTimer > 0) return;
   if (!player.charging) return;
   const ratio = clamp(player.charge / MAX_CHARGE, 0, 1);
   const speed = lerp(CHARGE_MIN_SPEED, CHARGE_MAX_SPEED, ratio);
@@ -1109,7 +1180,7 @@ function releaseArrow() {
 }
 
 function tryShove() {
-  if (state.mode !== 'playing' || player.dead || state.endTimer > 0) return;
+  if (state.mode !== 'playing' || player.dead || player.fainted || state.endTimer > 0) return;
   if (player.shoveCooldown > 0) return;
   player.shoveCooldown = SHOVE_COOLDOWN;
   player.shoveTimer = 0.22;
@@ -1350,6 +1421,9 @@ function resetGame() {
   camPitch = 0.28;
   camDist = camDistBase;
   camShake = 0;
+  currentFov = BASE_FOV;
+  camera.fov = BASE_FOV;
+  camera.updateProjectionMatrix();
   updateHUD();
 }
 
@@ -1451,7 +1525,7 @@ function onMouseMove(e) {
 }
 
 function onMouseDown(e) {
-  if (state.mode !== 'playing' || state.endTimer > 0 || player.dead) return;
+  if (state.mode !== 'playing' || state.endTimer > 0 || player.dead || player.fainted) return;
   if (e.button === 0) tryShove();
   if (e.button === 2) {
     player.charging = true;
@@ -1484,10 +1558,10 @@ let last = performance.now();
 
 function loop(now) {
   requestAnimationFrame(loop);
-  let dt = (now - last) / 1000;
+  const realDt = Math.min((now - last) / 1000, 0.05);
   last = now;
-  dt = Math.min(dt, 0.05);
   const time = now / 1000;
+  const dt = realDt * computeTimeScale();
 
   if (state.mode === 'menu') {
     menuAngle += dt * 0.05;
@@ -1501,7 +1575,7 @@ function loop(now) {
     updateEnemies(dt, time, false);
     updateSunlight(new THREE.Vector3(0, 0, 0));
   } else if (state.mode === 'playing') {
-    state.playTime += dt;
+    state.playTime += realDt;
     if (state.endTimer > 0) {
       state.endTimer -= dt;
       if (state.endTimer <= 0) concludeEnd();
@@ -1518,8 +1592,8 @@ function loop(now) {
       camPitch = clamp(camPitch, -1.55, 1.55);
     }
 
-    player.update(dt, time);
-    updateCamera(dt);
+    player.update(dt, realDt, time);
+    updateCamera(dt, realDt);
     updateSunlight(player.pos);
     updateEnemies(dt, time, true);
     updateArrows(dt);
@@ -1535,7 +1609,7 @@ function loop(now) {
   const anyAlerted = state.mode === 'playing' && enemies.some((e) => e.alive && e.alerted);
   audio.setCombat(anyAlerted);
   world.updateAmbient(dt, time, camera);
-  audio.updateAmbient(time, dt);
+  audio.updateAmbient(time, realDt);
   renderer.render(scene, camera);
 }
 

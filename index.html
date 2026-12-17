@@ -33324,6 +33324,10 @@ void main() {
       this.noise({ dur: 0.22, vol: 0.13, freq: 900, q: 0.6 });
       this.tone({ freq: 220, end: 90, type: "sine", dur: 0.22, vol: 0.12 });
     }
+    faint() {
+      this.noise({ dur: 0.3, vol: 0.16, freq: 250, q: 0.7 });
+      this.tone({ freq: 160, end: 55, type: "sawtooth", dur: 0.4, vol: 0.16 });
+    }
     win() {
       const notes = [523, 659, 784, 1047];
       notes.forEach((f, i) => this.tone({ freq: f, type: "triangle", dur: 0.32, vol: 0.2, delay: i * 0.14 }));
@@ -33349,6 +33353,11 @@ void main() {
   var DASH_SPEED = 17;
   var DASH_DURATION = 0.16;
   var DASH_COOLDOWN = 0.7;
+  var BASE_FOV = 58;
+  var MAX_ZOOM = 0.7;
+  var SLOW_MIN = 0.35;
+  var FAINT_TIME = 3.5;
+  var FAINT_DOWN_TIME = 2;
   var canvas = document.querySelector("#game-canvas");
   var hudEl = document.querySelector("#hud");
   var overlayEl = document.querySelector("#overlay");
@@ -33370,7 +33379,7 @@ void main() {
   renderer.toneMappingExposure = 1.12;
   renderer.outputColorSpace = SRGBColorSpace;
   var scene = new Scene();
-  var camera = new PerspectiveCamera(58, 1, 0.1, 700);
+  var camera = new PerspectiveCamera(BASE_FOV, 1, 0.1, 700);
   camera.position.set(0, 16, 42);
   var world = createWorld(scene);
   var audio = new AudioEngine();
@@ -33390,6 +33399,7 @@ void main() {
   var CAM_SHOULDER = 1;
   var camDist = camDistBase;
   var camShake = 0;
+  var currentFov = BASE_FOV;
   var menuAngle = 0;
   var locked = false;
   var pointerLockFailed = false;
@@ -33628,6 +33638,9 @@ void main() {
       this.flash = 0;
       this.stepTimer = 0;
       this.deathT = 0;
+      this.holdTime = 0;
+      this.fainted = false;
+      this.faintTimer = 0;
       this.reset();
     }
     reset() {
@@ -33657,17 +33670,33 @@ void main() {
       this.flash = 0;
       this.stepTimer = 0;
       this.deathT = 0;
+      this.holdTime = 0;
+      this.fainted = false;
+      this.faintTimer = 0;
       this.rig.root.visible = true;
       this.rig.visual.rotation.x = 0;
       this.rig.visual.position.y = 0;
       this.rig.root.position.copy(this.pos);
       this.rig.root.rotation.y = this.yaw;
     }
-    update(dt, time) {
+    update(dt, realDt, time) {
       if (this.dead) {
         this.deathT += dt;
         this.pos.y = playerGroundHeight(this.pos.x, this.pos.z);
         this.rig.visual.rotation.x = -1.3 * clamp2(this.deathT / 0.5, 0, 1);
+        this.rig.root.position.copy(this.pos);
+        this.rig.root.rotation.y = this.yaw;
+        return;
+      }
+      if (this.fainted) {
+        this.faintTimer -= dt;
+        const fall = clamp2((FAINT_DOWN_TIME - this.faintTimer) / 0.3, 0, 1);
+        this.rig.visual.rotation.x = -1.35 * fall;
+        if (this.faintTimer <= 0) {
+          this.fainted = false;
+          this.faintTimer = 0;
+          this.rig.visual.rotation.x = 0;
+        }
         this.rig.root.position.copy(this.pos);
         this.rig.root.rotation.y = this.yaw;
         return;
@@ -33744,9 +33773,15 @@ void main() {
         }
       }
       if (control && this.charging) {
-        this.charge = Math.min(this.charge + dt, MAX_CHARGE);
+        this.charge = Math.min(this.charge + realDt, MAX_CHARGE);
+        this.holdTime += realDt;
+        if (this.holdTime >= FAINT_TIME) {
+          this.faint();
+          return;
+        }
       } else if (!this.charging) {
         this.charge = 0;
+        this.holdTime = 0;
       }
       this.draw = this.charging ? clamp2(this.charge / MAX_CHARGE, 0, 1) : 0;
       this.aimBlend = damp(this.aimBlend, this.charging ? 1 : 0, 12, dt);
@@ -33791,7 +33826,7 @@ void main() {
       }
     }
     dash() {
-      if (this.dead || this.dashCooldown > 0) return;
+      if (this.dead || this.fainted || this.dashCooldown > 0) return;
       this.dashCooldown = DASH_COOLDOWN;
       this.dashTimer = DASH_DURATION;
       let dx;
@@ -33806,6 +33841,30 @@ void main() {
       const len = Math.hypot(dx, dz) || 1;
       this.dashVel.set(dx / len * DASH_SPEED, dz / len * DASH_SPEED);
       audio.dash();
+    }
+    faint() {
+      this.fainted = true;
+      this.faintTimer = FAINT_DOWN_TIME;
+      this.charging = false;
+      this.charge = 0;
+      this.holdTime = 0;
+      this.draw = 0;
+      this.aimBlend = 0;
+      audio.faint();
+      addShake(0.35);
+      vignetteFlash(0.4);
+      animateArcher(this.rig, {
+        walkPhase: 0,
+        move: 0,
+        sprint: 0,
+        aim: 0,
+        draw: 0,
+        shove: 0,
+        grounded: true,
+        time: 0
+      });
+      setNockedVisible(this.rig, false);
+      spawnBurst(new Vector3(this.pos.x, this.pos.y + 0.3, this.pos.z), [10129788, 8090722], 6, { speed: 1.6, gravity: -6 });
     }
   };
   function resolvePlayer(pos) {
@@ -34214,7 +34273,7 @@ void main() {
   function spatialVolume(dist) {
     return clamp2(1 - dist / 55, 0, 1);
   }
-  function updateCamera(dt) {
+  function updateCamera(dt, realDt) {
     if (debugCam) {
       camYaw = debugCam.yaw;
       camPitch = debugCam.pitch;
@@ -34242,6 +34301,11 @@ void main() {
     }
     camera.position.lerp(desired, 1 - Math.exp(-16 * dt));
     camera.lookAt(target);
+    const zoomRatio = player.charging && !player.dead && !player.fainted ? clamp2(player.charge / MAX_CHARGE, 0, 1) : 0;
+    const targetFov = lerp2(BASE_FOV, BASE_FOV * MAX_ZOOM, zoomRatio);
+    currentFov = damp(currentFov, targetFov, 12, realDt);
+    camera.fov = currentFov;
+    camera.updateProjectionMatrix();
   }
   function updateSunlight(targetPos) {
     world.sun.position.copy(targetPos).addScaledVector(SUN_DIR, 70);
@@ -34250,6 +34314,13 @@ void main() {
   }
   function addShake(v) {
     camShake = Math.max(camShake, v);
+  }
+  function computeTimeScale() {
+    if (player && player.charging && !player.dead && !player.fainted && state.mode === "playing") {
+      const ratio = clamp2(player.charge / MAX_CHARGE, 0, 1);
+      return 1 - (1 - SLOW_MIN) * Math.pow(ratio, 3);
+    }
+    return 1;
   }
   function updateHearts() {
     let html = "";
@@ -34288,7 +34359,7 @@ void main() {
     hitmarkerEl.classList.add("pop");
   }
   function releaseArrow() {
-    if (state.mode !== "playing" || player.dead || state.endTimer > 0) return;
+    if (state.mode !== "playing" || player.dead || player.fainted || state.endTimer > 0) return;
     if (!player.charging) return;
     const ratio = clamp2(player.charge / MAX_CHARGE, 0, 1);
     const speed = lerp2(CHARGE_MIN_SPEED, CHARGE_MAX_SPEED, ratio);
@@ -34306,7 +34377,7 @@ void main() {
     spawnArrow("player", origin, dir, speed, ARROW_GRAVITY, 50, null);
   }
   function tryShove() {
-    if (state.mode !== "playing" || player.dead || state.endTimer > 0) return;
+    if (state.mode !== "playing" || player.dead || player.fainted || state.endTimer > 0) return;
     if (player.shoveCooldown > 0) return;
     player.shoveCooldown = SHOVE_COOLDOWN;
     player.shoveTimer = 0.22;
@@ -34531,6 +34602,9 @@ void main() {
     camPitch = 0.28;
     camDist = camDistBase;
     camShake = 0;
+    currentFov = BASE_FOV;
+    camera.fov = BASE_FOV;
+    camera.updateProjectionMatrix();
     updateHUD();
   }
   function pauseGame() {
@@ -34619,7 +34693,7 @@ void main() {
     }
   }
   function onMouseDown(e) {
-    if (state.mode !== "playing" || state.endTimer > 0 || player.dead) return;
+    if (state.mode !== "playing" || state.endTimer > 0 || player.dead || player.fainted) return;
     if (e.button === 0) tryShove();
     if (e.button === 2) {
       player.charging = true;
@@ -34646,10 +34720,10 @@ void main() {
   var last = performance.now();
   function loop(now) {
     requestAnimationFrame(loop);
-    let dt = (now - last) / 1e3;
+    const realDt = Math.min((now - last) / 1e3, 0.05);
     last = now;
-    dt = Math.min(dt, 0.05);
     const time = now / 1e3;
+    const dt = realDt * computeTimeScale();
     if (state.mode === "menu") {
       menuAngle += dt * 0.05;
       const R = 38;
@@ -34662,7 +34736,7 @@ void main() {
       updateEnemies(dt, time, false);
       updateSunlight(new Vector3(0, 0, 0));
     } else if (state.mode === "playing") {
-      state.playTime += dt;
+      state.playTime += realDt;
       if (state.endTimer > 0) {
         state.endTimer -= dt;
         if (state.endTimer <= 0) concludeEnd();
@@ -34676,8 +34750,8 @@ void main() {
         if (keys.has("ArrowDown")) camPitch += 1.5 * dt;
         camPitch = clamp2(camPitch, -1.55, 1.55);
       }
-      player.update(dt, time);
-      updateCamera(dt);
+      player.update(dt, realDt, time);
+      updateCamera(dt, realDt);
       updateSunlight(player.pos);
       updateEnemies(dt, time, true);
       updateArrows(dt);
@@ -34692,7 +34766,7 @@ void main() {
     const anyAlerted = state.mode === "playing" && enemies.some((e) => e.alive && e.alerted);
     audio.setCombat(anyAlerted);
     world.updateAmbient(dt, time, camera);
-    audio.updateAmbient(time, dt);
+    audio.updateAmbient(time, realDt);
     renderer.render(scene, camera);
   }
   function updateEnemies(dt, time, active) {
