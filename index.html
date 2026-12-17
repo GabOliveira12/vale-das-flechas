@@ -285,48 +285,32 @@ body {
   100% { transform: translate(0, 0); }
 }
 
-/* ---------- Avisos contextuais da gameplay ---------- */
-#warning {
+/* ---------- Caixinha de dica no topo ---------- */
+#tip {
   position: absolute;
   left: 50%;
-  bottom: 100px;
-  transform: translateX(-50%) translateY(6px);
-  max-width: min(86vw, 560px);
+  top: 78px;
+  transform: translateX(-50%) translateY(-8px);
+  max-width: min(88vw, 620px);
   text-align: center;
-  padding: 8px 16px;
-  border-radius: 16px;
-  font-size: 13px;
+  padding: 10px 18px;
+  border-radius: 14px;
+  font-size: 14px;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.35;
   color: #fbf2df;
-  background: rgba(14, 26, 22, 0.72);
-  border: 1px solid rgba(251, 242, 223, 0.18);
+  background: rgba(14, 26, 22, 0.82);
+  border: 1px solid rgba(247, 199, 149, 0.5);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.2s ease, transform 0.2s ease, background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
-  backdrop-filter: blur(6px);
+  transition: opacity 0.35s ease, transform 0.35s ease;
+  backdrop-filter: blur(8px);
 }
 
-#warning.show {
+#tip.show {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
-}
-
-#warning.full {
-  color: #ffd76a;
-  border-color: rgba(255, 215, 106, 0.55);
-}
-
-#warning.danger {
-  color: #ffc0b4;
-  background: rgba(60, 14, 12, 0.82);
-  border-color: rgba(255, 90, 77, 0.85);
-  animation: warnPulse 0.45s ease-in-out infinite alternate;
-}
-
-@keyframes warnPulse {
-  from { box-shadow: 0 0 0 rgba(255, 90, 77, 0); }
-  to { box-shadow: 0 0 20px rgba(255, 90, 77, 0.55); }
 }
 
 /* ---------- Marcador de acerto ---------- */
@@ -373,7 +357,7 @@ body {
 /* ---------- Toast ---------- */
 #toast {
   position: absolute;
-  top: 92px;
+  top: 158px;
   left: 50%;
   transform: translateX(-50%) translateY(-8px);
   background: rgba(14, 26, 22, 0.72);
@@ -649,7 +633,7 @@ body {
     </div>
     <div id="reticle"><span class="ring"></span><span class="dot"></span></div>
     <div id="charge-wrap"><div id="charge-fill"></div></div>
-    <div id="warning"></div>
+    <div id="tip">Segure o botão direito para prender a respiração e carregar a flecha. Solte para atirar — se prender demais, você desmaia!</div>
     <div id="toast" aria-live="polite"></div>
     <div id="vignette"></div>
     <div id="hitmarker"><span></span><span></span><span></span><span></span></div>
@@ -33388,7 +33372,7 @@ void main() {
   var DETECT_RANGE = 30;
   var LEASH_RANGE = 24;
   var PLAYER_RADIUS = 0.42;
-  var MAX_CHARGE = 1;
+  var MAX_CHARGE = 0.7;
   var CHARGE_MIN_SPEED = 24;
   var CHARGE_MAX_SPEED = 64;
   var ARROW_GRAVITY = 8;
@@ -33415,8 +33399,9 @@ void main() {
   var hintEl = document.querySelector("#controls-hint");
   var chargeWrapEl = document.querySelector("#charge-wrap");
   var chargeFillEl = document.querySelector("#charge-fill");
-  var warningEl = document.querySelector("#warning");
+  var tipEl = document.querySelector("#tip");
   var allSoundLabels = () => document.querySelectorAll(".sound-label");
+  var tipTimer = null;
   var renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
   renderer.shadowMap.enabled = true;
@@ -33437,7 +33422,8 @@ void main() {
     endKind: null,
     shots: 0,
     hits: 0,
-    kills: 0
+    kills: 0,
+    firstDrawTipShown: false
   };
   var camYaw = Math.PI;
   var camPitch = 0.28;
@@ -34391,6 +34377,16 @@ void main() {
     clearTimeout(showToast._t);
     showToast._t = setTimeout(() => toastEl.classList.remove("show"), ms);
   }
+  function showTutorialTip() {
+    if (!tipEl) return;
+    tipEl.classList.add("show");
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(() => tipEl.classList.remove("show"), 5600);
+  }
+  function hideTutorialTip() {
+    clearTimeout(tipTimer);
+    if (tipEl) tipEl.classList.remove("show");
+  }
   function vignetteFlash(v = 0.5) {
     vignetteEl.style.transition = "none";
     vignetteEl.style.opacity = String(v);
@@ -34535,7 +34531,7 @@ void main() {
     overlayEl.classList.remove("hidden");
     hudEl.classList.add("hidden");
     if (chargeWrapEl) chargeWrapEl.classList.remove("show");
-    if (warningEl) warningEl.classList.remove("show", "full", "danger");
+    hideTutorialTip();
     overlayEl.innerHTML = overlayMarkup(kind);
     updateSoundLabels();
   }
@@ -34626,8 +34622,7 @@ void main() {
     player.controlLocked = false;
     updateHUD();
     requestLock();
-    showToast("Segure o bot\xE3o DIREITO para prender a respira\xE7\xE3o e carregar a flecha. Se prender demais, voc\xEA desmaia!", 4800);
-    state.introTipDelay = 5.4;
+    showToast("Siga as trilhas de pedra e explore o vale", 2800);
   }
   function resetGame() {
     player.reset();
@@ -34645,7 +34640,8 @@ void main() {
     state.playTime = 0;
     state.endTimer = 0;
     state.endKind = null;
-    state.introTipDelay = -1;
+    state.firstDrawTipShown = false;
+    hideTutorialTip();
     world.discovered.clear();
     camYaw = PLAYER_START.yaw;
     camPitch = 0.28;
@@ -34748,6 +34744,10 @@ void main() {
       player.charging = true;
       player.charge = 0;
       audio.draw();
+      if (!state.firstDrawTipShown) {
+        state.firstDrawTipShown = true;
+        showTutorialTip();
+      }
     }
   }
   function onMouseUp(e) {
@@ -34790,15 +34790,6 @@ void main() {
         state.endTimer -= dt;
         if (state.endTimer <= 0) concludeEnd();
       }
-      if (state.introTipDelay > 0) {
-        state.introTipDelay -= realDt;
-        if (state.introTipDelay <= 0) {
-          state.introTipDelay = -1;
-          if (!player.charging && !player.fainted) {
-            showToast("Siga as trilhas de pedra e explore o vale", 2800);
-          }
-        }
-      }
       if (pointerLockFailed && state.endTimer <= 0) {
         if (keys.has("KeyQ")) camYaw += 2.2 * dt;
         if (keys.has("KeyE")) camYaw -= 2.2 * dt;
@@ -34817,7 +34808,6 @@ void main() {
       updateDiscovery();
       updateReticle();
       updateChargeBar();
-      updateWarnings();
     } else {
       updateParticles(dt);
       updateSunlight(player ? player.pos : new Vector3(0, 0, 0));
@@ -34855,28 +34845,6 @@ void main() {
     } else {
       chargeWrapEl.classList.remove("show");
     }
-  }
-  function updateWarnings() {
-    let text = "";
-    let cls = "";
-    if (player.fainted) {
-      text = "Voc\xEA desmaiou! Ficar\xE1 ca\xEDdo por 2 s\u2026";
-      cls = "danger";
-    } else if (!player.dead && state.endTimer <= 0 && player.charging) {
-      if (player.holdTime >= FAINT_TIME - 0.7) {
-        text = "Sem ar! Solte o bot\xE3o direito AGORA!";
-        cls = "danger";
-      } else if (player.charge >= MAX_CHARGE) {
-        text = "Carga m\xE1xima! Solte para atirar \u2014 segurar demais faz voc\xEA desmaiar.";
-        cls = "full";
-      } else {
-        text = "Prendendo a respira\xE7\xE3o\u2026 solte para atirar.";
-      }
-    }
-    if (warningEl.textContent !== text) warningEl.textContent = text;
-    warningEl.classList.toggle("show", text !== "");
-    warningEl.classList.toggle("full", cls === "full");
-    warningEl.classList.toggle("danger", cls === "danger");
   }
   function init() {
     player = new Player();

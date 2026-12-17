@@ -24,7 +24,7 @@ const FORWARD = new THREE.Vector3(0, 0, 1);
 const DETECT_RANGE = 30;
 const LEASH_RANGE = 24;
 const PLAYER_RADIUS = 0.42;
-const MAX_CHARGE = 1.0;
+const MAX_CHARGE = 0.7;
 const CHARGE_MIN_SPEED = 24;
 const CHARGE_MAX_SPEED = 64;
 const ARROW_GRAVITY = 8.0;
@@ -53,8 +53,9 @@ const hitmarkerEl = document.querySelector('#hitmarker');
 const hintEl = document.querySelector('#controls-hint');
 const chargeWrapEl = document.querySelector('#charge-wrap');
 const chargeFillEl = document.querySelector('#charge-fill');
-const warningEl = document.querySelector('#warning');
+const tipEl = document.querySelector('#tip');
 const allSoundLabels = () => document.querySelectorAll('.sound-label');
+let tipTimer = null;
 
 // ---- Renderizador e cena ------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -82,6 +83,7 @@ const state = {
   shots: 0,
   hits: 0,
   kills: 0,
+  firstDrawTipShown: false,
 };
 
 // Câmera (terceira pessoa orbitável).
@@ -1144,6 +1146,18 @@ function showToast(text, ms = 1900) {
   showToast._t = setTimeout(() => toastEl.classList.remove('show'), ms);
 }
 
+function showTutorialTip() {
+  if (!tipEl) return;
+  tipEl.classList.add('show');
+  clearTimeout(tipTimer);
+  tipTimer = setTimeout(() => tipEl.classList.remove('show'), 5600);
+}
+
+function hideTutorialTip() {
+  clearTimeout(tipTimer);
+  if (tipEl) tipEl.classList.remove('show');
+}
+
 function vignetteFlash(v = 0.5) {
   vignetteEl.style.transition = 'none';
   vignetteEl.style.opacity = String(v);
@@ -1305,7 +1319,7 @@ function showOverlay(kind) {
   overlayEl.classList.remove('hidden');
   hudEl.classList.add('hidden');
   if (chargeWrapEl) chargeWrapEl.classList.remove('show');
-  if (warningEl) warningEl.classList.remove('show', 'full', 'danger');
+  hideTutorialTip();
   overlayEl.innerHTML = overlayMarkup(kind);
   updateSoundLabels();
 }
@@ -1399,8 +1413,7 @@ function startGame() {
   player.controlLocked = false;
   updateHUD();
   requestLock();
-  showToast('Segure o botão DIREITO para prender a respiração e carregar a flecha. Se prender demais, você desmaia!', 4800);
-  state.introTipDelay = 5.4;
+  showToast('Siga as trilhas de pedra e explore o vale', 2800);
 }
 
 function resetGame() {
@@ -1419,7 +1432,8 @@ function resetGame() {
   state.playTime = 0;
   state.endTimer = 0;
   state.endKind = null;
-  state.introTipDelay = -1;
+  state.firstDrawTipShown = false;
+  hideTutorialTip();
   world.discovered.clear();
   camYaw = PLAYER_START.yaw;
   camPitch = 0.28;
@@ -1535,6 +1549,10 @@ function onMouseDown(e) {
     player.charging = true;
     player.charge = 0;
     audio.draw();
+    if (!state.firstDrawTipShown) {
+      state.firstDrawTipShown = true;
+      showTutorialTip();
+    }
   }
 }
 
@@ -1585,16 +1603,6 @@ function loop(now) {
       if (state.endTimer <= 0) concludeEnd();
     }
 
-    if (state.introTipDelay > 0) {
-      state.introTipDelay -= realDt;
-      if (state.introTipDelay <= 0) {
-        state.introTipDelay = -1;
-        if (!player.charging && !player.fainted) {
-          showToast('Siga as trilhas de pedra e explore o vale', 2800);
-        }
-      }
-    }
-
     // Fallback de olhar por teclado quando não há pointer lock.
     if (pointerLockFailed && state.endTimer <= 0) {
       if (keys.has('KeyQ')) camYaw += 2.2 * dt;
@@ -1615,7 +1623,6 @@ function loop(now) {
     updateDiscovery();
     updateReticle();
     updateChargeBar();
-    updateWarnings();
   } else {
     updateParticles(dt);
     updateSunlight(player ? player.pos : new THREE.Vector3(0, 0, 0));
@@ -1657,29 +1664,6 @@ function updateChargeBar() {
   } else {
     chargeWrapEl.classList.remove('show');
   }
-}
-
-function updateWarnings() {
-  let text = '';
-  let cls = '';
-  if (player.fainted) {
-    text = 'Você desmaiou! Ficará caído por 2 s…';
-    cls = 'danger';
-  } else if (!player.dead && state.endTimer <= 0 && player.charging) {
-    if (player.holdTime >= FAINT_TIME - 0.7) {
-      text = 'Sem ar! Solte o botão direito AGORA!';
-      cls = 'danger';
-    } else if (player.charge >= MAX_CHARGE) {
-      text = 'Carga máxima! Solte para atirar — segurar demais faz você desmaiar.';
-      cls = 'full';
-    } else {
-      text = 'Prendendo a respiração… solte para atirar.';
-    }
-  }
-  if (warningEl.textContent !== text) warningEl.textContent = text;
-  warningEl.classList.toggle('show', text !== '');
-  warningEl.classList.toggle('full', cls === 'full');
-  warningEl.classList.toggle('danger', cls === 'danger');
 }
 
 // ---- Inicialização -------------------------------------------------------

@@ -254,48 +254,32 @@ body {
   100% { transform: translate(0, 0); }
 }
 
-/* ---------- Avisos contextuais da gameplay ---------- */
-#warning {
+/* ---------- Caixinha de dica no topo ---------- */
+#tip {
   position: absolute;
   left: 50%;
-  bottom: 100px;
-  transform: translateX(-50%) translateY(6px);
-  max-width: min(86vw, 560px);
+  top: 78px;
+  transform: translateX(-50%) translateY(-8px);
+  max-width: min(88vw, 620px);
   text-align: center;
-  padding: 8px 16px;
-  border-radius: 16px;
-  font-size: 13px;
+  padding: 10px 18px;
+  border-radius: 14px;
+  font-size: 14px;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.35;
   color: #fbf2df;
-  background: rgba(14, 26, 22, 0.72);
-  border: 1px solid rgba(251, 242, 223, 0.18);
+  background: rgba(14, 26, 22, 0.82);
+  border: 1px solid rgba(247, 199, 149, 0.5);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.2s ease, transform 0.2s ease, background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
-  backdrop-filter: blur(6px);
+  transition: opacity 0.35s ease, transform 0.35s ease;
+  backdrop-filter: blur(8px);
 }
 
-#warning.show {
+#tip.show {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
-}
-
-#warning.full {
-  color: #ffd76a;
-  border-color: rgba(255, 215, 106, 0.55);
-}
-
-#warning.danger {
-  color: #ffc0b4;
-  background: rgba(60, 14, 12, 0.82);
-  border-color: rgba(255, 90, 77, 0.85);
-  animation: warnPulse 0.45s ease-in-out infinite alternate;
-}
-
-@keyframes warnPulse {
-  from { box-shadow: 0 0 0 rgba(255, 90, 77, 0); }
-  to { box-shadow: 0 0 20px rgba(255, 90, 77, 0.55); }
 }
 
 /* ---------- Marcador de acerto ---------- */
@@ -342,7 +326,7 @@ body {
 /* ---------- Toast ---------- */
 #toast {
   position: absolute;
-  top: 92px;
+  top: 158px;
   left: 50%;
   transform: translateX(-50%) translateY(-8px);
   background: rgba(14, 26, 22, 0.72);
