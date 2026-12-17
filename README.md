@@ -18,7 +18,7 @@ Um jogo 3D de teste, em terceira pessoa e mundo aberto simples, feito para rodar
 | Mover | `W` `A` `S` `D` |
 | Olhar / mirar | Mouse (pointer lock) |
 | Atirar flecha | Clique esquerdo |
-| Correr | `Shift` |
+| Dash | `Shift` |
 | Pular | `Espaço` |
 | Pausar | `Esc` |
 | Reiniciar | `R` |

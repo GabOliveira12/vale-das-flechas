@@ -240,6 +240,51 @@ body {
   box-shadow: 0 0 12px rgba(255, 215, 106, 0.8);
 }
 
+/* ---------- Barra de carga do arco ---------- */
+#charge-wrap {
+  position: absolute;
+  left: 50%;
+  bottom: 74px;
+  transform: translateX(-50%);
+  width: 230px;
+  height: 13px;
+  background: rgba(14, 26, 22, 0.65);
+  border: 1px solid rgba(251, 242, 223, 0.25);
+  border-radius: 999px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+  backdrop-filter: blur(4px);
+}
+
+#charge-wrap.show {
+  opacity: 1;
+}
+
+#charge-fill {
+  height: 100%;
+  width: 0%;
+  background: #f7c795;
+  border-radius: 999px;
+  box-shadow: 0 0 10px rgba(247, 199, 149, 0.7);
+  transition: width 0.04s linear, background-color 0.12s ease;
+}
+
+#charge-fill.full {
+  background: #ff4a3c;
+  box-shadow: 0 0 14px rgba(255, 74, 60, 0.85);
+  animation: chargeVibrate 0.08s linear infinite;
+}
+
+@keyframes chargeVibrate {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(1px, 0); }
+  50% { transform: translate(-1px, 1px); }
+  75% { transform: translate(1px, -1px); }
+  100% { transform: translate(0, 0); }
+}
+
 /* ---------- Marcador de acerto ---------- */
 #hitmarker {
   position: absolute;
@@ -559,10 +604,11 @@ body {
       </div>
     </div>
     <div id="reticle"><span class="ring"></span><span class="dot"></span></div>
+    <div id="charge-wrap"><div id="charge-fill"></div></div>
     <div id="toast" aria-live="polite"></div>
     <div id="vignette"></div>
     <div id="hitmarker"><span></span><span></span><span></span><span></span></div>
-    <div id="controls-hint">WASD mover · Mouse mirar · Segure dir. p/ armar · Solte p/ atirar · Clique esq. empurra · Shift correr · Espaço pular</div>
+    <div id="controls-hint">WASD mover · Mouse mirar · Segure dir. p/ armar · Solte p/ atirar · Clique esq. empurra · Shift dash · Espaço pular</div>
   </div>
 
   <div id="overlay"></div>
@@ -33037,15 +33083,75 @@ void main() {
   }
 
   // src/audio.js
+  var ASSETS = {
+    music: {
+      regular: { src: "assets/audio/music_regular.mp3", vol: 0.5 },
+      battle: { src: "assets/audio/music_battle.mp3", vol: 0.55 }
+    },
+    ambient: {
+      wind: { src: "assets/audio/ambient_wind.mp3", vol: 0.16 },
+      birds: { src: "assets/audio/ambient_birds.mp3", vol: 0.12 },
+      crickets: { src: "assets/audio/ambient_crickets.mp3", vol: 0.14 }
+    },
+    sfx: {
+      step_grass_1: "assets/audio/step_grass_1.mp3",
+      step_grass_2: "assets/audio/step_grass_2.mp3",
+      step_grass_3: "assets/audio/step_grass_3.mp3",
+      step_dirt_1: "assets/audio/step_dirt_1.mp3",
+      step_dirt_2: "assets/audio/step_dirt_2.mp3",
+      step_dirt_3: "assets/audio/step_dirt_3.mp3",
+      step_stone_1: "assets/audio/step_stone_1.mp3",
+      step_stone_2: "assets/audio/step_stone_2.mp3",
+      step_stone_3: "assets/audio/step_stone_3.mp3",
+      land_grass: "assets/audio/land_grass.mp3",
+      land_stone: "assets/audio/land_stone.mp3",
+      hit_wood: "assets/audio/hit_wood.mp3",
+      hit_brick: "assets/audio/hit_brick.mp3"
+    }
+  };
+  var SfxPool = class {
+    constructor(src, size = 2) {
+      this.els = [];
+      for (let i = 0; i < size; i++) {
+        const el = new Audio(src);
+        el.preload = "auto";
+        el.volume = 0;
+        this.els.push(el);
+      }
+      this.idx = 0;
+    }
+    play(vol, rate = 1) {
+      const el = this.els[this.idx++ % this.els.length];
+      if (!el) return;
+      el.volume = Math.max(0, Math.min(1, vol));
+      el.playbackRate = rate;
+      try {
+        el.currentTime = 0;
+        el.play().catch(() => {
+        });
+      } catch {
+      }
+    }
+  };
+  function makeLoop(src) {
+    const el = new Audio(src);
+    el.loop = true;
+    el.preload = "auto";
+    el.volume = 0;
+    return el;
+  }
   var AudioEngine = class {
     constructor() {
       this.ctx = null;
       this.master = null;
-      this.ambient = null;
       this.noiseBuf = null;
       this.enabled = true;
-      this.nextBird = 3;
-      this.lastAmbient = 0;
+      this.pools = {};
+      this.music = { regular: null, battle: null };
+      this.ambient = { wind: null, birds: null, crickets: null };
+      this.combat = false;
+      this.musicRegularLevel = 0;
+      this.musicBattleLevel = 0;
     }
     init() {
       if (this.ctx) {
@@ -33062,27 +33168,70 @@ void main() {
       this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const data = this.noiseBuf.getChannelData(0);
       for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.noiseBuf;
-      src.loop = true;
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = "lowpass";
-      filter.frequency.value = 320;
-      const gain = this.ctx.createGain();
-      gain.gain.value = 0.022;
-      src.connect(filter).connect(gain).connect(this.master);
-      src.start();
-      this.ambient = gain;
+      this.buildPools();
+      this.buildLoops();
+    }
+    buildPools() {
+      for (const [key, src] of Object.entries(ASSETS.sfx)) {
+        this.pools[key] = new SfxPool(src, 2);
+      }
+    }
+    buildLoops() {
+      this.music.regular = makeLoop(ASSETS.music.regular.src);
+      this.music.battle = makeLoop(ASSETS.music.battle.src);
+      this.ambient.wind = makeLoop(ASSETS.ambient.wind.src);
+      this.ambient.birds = makeLoop(ASSETS.ambient.birds.src);
+      this.ambient.crickets = makeLoop(ASSETS.ambient.crickets.src);
+      const start = (el) => {
+        if (el) el.play().catch(() => {
+        });
+      };
+      start(this.music.regular);
+      start(this.music.battle);
+      start(this.ambient.wind);
+      start(this.ambient.birds);
+      start(this.ambient.crickets);
+      this.applyLoopVolumes();
     }
     setEnabled(v) {
       this.enabled = v;
       if (this.master && this.ctx) {
         this.master.gain.setTargetAtTime(v ? 0.55 : 0, this.ctx.currentTime, 0.05);
       }
+      this.applyLoopVolumes();
     }
     toggle() {
       this.setEnabled(!this.enabled);
       return this.enabled;
+    }
+    setCombat(on) {
+      this.combat = on;
+    }
+    setElVol(el, v) {
+      if (el) el.volume = Math.max(0, Math.min(1, v));
+    }
+    applyLoopVolumes() {
+      const on = this.enabled;
+      this.setElVol(this.music.regular, on ? this.musicRegularLevel : 0);
+      this.setElVol(this.music.battle, on ? this.musicBattleLevel : 0);
+      this.setElVol(this.ambient.wind, on ? ASSETS.ambient.wind.vol : 0);
+      this.setElVol(this.ambient.birds, on ? ASSETS.ambient.birds.vol : 0);
+      this.setElVol(this.ambient.crickets, on ? ASSETS.ambient.crickets.vol : 0);
+    }
+    updateAmbient(time, dt = 0.016) {
+      if (!this.music.regular || !this.music.battle) return;
+      const targetRegular = this.combat ? 0 : ASSETS.music.regular.vol;
+      const targetBattle = this.combat ? ASSETS.music.battle.vol : 0;
+      const k = 1 - Math.exp(-dt * 2.2);
+      this.musicRegularLevel += (targetRegular - this.musicRegularLevel) * k;
+      this.musicBattleLevel += (targetBattle - this.musicBattleLevel) * k;
+      this.applyLoopVolumes();
+    }
+    playBuffer(key, vol = 1, rate = 1) {
+      const pool = this.pools[key];
+      if (!pool) return false;
+      pool.play(this.enabled ? vol : 0, rate);
+      return true;
     }
     tone({ freq = 440, end = null, type = "sine", dur = 0.2, vol = 0.2, delay = 0 }) {
       if (!this.ctx) return;
@@ -33116,20 +33265,25 @@ void main() {
       src.stop(t + dur + 0.02);
     }
     shoot(vol = 1) {
-      this.noise({ dur: 0.12, vol: 0.22 * vol, freq: 2600, q: 0.6 });
-      this.tone({ freq: 190, end: 90, type: "sine", dur: 0.12, vol: 0.16 * vol });
+      this.noise({ dur: 0.12, vol: 0.2 * vol, freq: 2600, q: 0.6 });
+      this.tone({ freq: 190, end: 90, type: "sine", dur: 0.12, vol: 0.15 * vol });
     }
     enemyShoot(vol = 1) {
-      this.noise({ dur: 0.14, vol: 0.16 * vol, freq: 1600, q: 0.7 });
-      this.tone({ freq: 130, end: 70, type: "triangle", dur: 0.16, vol: 0.14 * vol });
+      this.noise({ dur: 0.14, vol: 0.14 * vol, freq: 1600, q: 0.7 });
+      this.tone({ freq: 130, end: 70, type: "triangle", dur: 0.16, vol: 0.13 * vol });
     }
     hit(vol = 1) {
-      this.tone({ freq: 840, end: 340, type: "triangle", dur: 0.08, vol: 0.16 * vol });
-      this.noise({ dur: 0.05, vol: 0.12 * vol, freq: 4200, q: 1 });
+      if (this.playBuffer("hit_wood", 0.8 * vol, 0.95 + Math.random() * 0.15)) {
+      } else {
+        this.noise({ dur: 0.05, vol: 0.12 * vol, freq: 4200, q: 1 });
+      }
+      this.tone({ freq: 840, end: 340, type: "triangle", dur: 0.08, vol: 0.12 * vol });
     }
     hurt() {
-      this.tone({ freq: 130, end: 60, type: "sawtooth", dur: 0.28, vol: 0.22 });
-      this.noise({ dur: 0.16, vol: 0.18, freq: 420, q: 0.8 });
+      if (this.playBuffer("hit_brick", 0.75, 0.95 + Math.random() * 0.1)) {
+      }
+      this.tone({ freq: 130, end: 60, type: "sawtooth", dur: 0.28, vol: 0.2 });
+      this.noise({ dur: 0.16, vol: 0.15, freq: 420, q: 0.8 });
     }
     alert(vol = 1) {
       this.tone({ freq: 620, end: 620, type: "square", dur: 0.07, vol: 0.08 * vol });
@@ -33141,8 +33295,16 @@ void main() {
       this.tone({ freq: 659, end: 659, type: "triangle", dur: 0.24, vol: 0.2, delay: 0.2 });
       this.noise({ dur: 0.3, vol: 0.1, freq: 900, q: 0.5 });
     }
-    step(vol = 1) {
-      this.noise({ dur: 0.06, vol: 0.035 * vol, freq: 300, q: 0.8 });
+    step(surface = "grass", vol = 1) {
+      const n = 1 + Math.floor(Math.random() * 3);
+      const key = `step_${surface}_${n}`;
+      if (this.playBuffer(key, 0.7 * vol, 0.92 + Math.random() * 0.18)) return;
+      this.noise({ dur: 0.06, vol: 0.03 * vol, freq: 300, q: 0.8 });
+    }
+    landing(surface = "grass", vol = 1) {
+      const key = surface === "stone" ? "land_stone" : "land_grass";
+      if (this.playBuffer(key, 0.7 * vol, 0.9 + Math.random() * 0.2)) return;
+      this.noise({ dur: 0.1, vol: 0.08 * vol, freq: 400, q: 0.6 });
     }
     jump() {
       this.noise({ dur: 0.12, vol: 0.08, freq: 700, q: 0.6 });
@@ -33158,6 +33320,10 @@ void main() {
       this.noise({ dur: 0.18, vol: 0.16, freq: 520, q: 0.6 });
       this.tone({ freq: 95, end: 40, type: "sine", dur: 0.16, vol: 0.14 });
     }
+    dash() {
+      this.noise({ dur: 0.22, vol: 0.13, freq: 900, q: 0.6 });
+      this.tone({ freq: 220, end: 90, type: "sine", dur: 0.22, vol: 0.12 });
+    }
     win() {
       const notes = [523, 659, 784, 1047];
       notes.forEach((f, i) => this.tone({ freq: f, type: "triangle", dur: 0.32, vol: 0.2, delay: i * 0.14 }));
@@ -33165,16 +33331,6 @@ void main() {
     lose() {
       const notes = [392, 330, 262, 196];
       notes.forEach((f, i) => this.tone({ freq: f, end: f * 0.9, type: "triangle", dur: 0.4, vol: 0.18, delay: i * 0.18 }));
-    }
-    updateAmbient(time) {
-      if (!this.ctx) return;
-      if (time > this.nextBird) {
-        this.nextBird = time + 4 + Math.random() * 6;
-        const base = 1800 + Math.random() * 800;
-        for (let i = 0; i < 3; i++) {
-          this.tone({ freq: base * (1 + i * 0.3), type: "sine", dur: 0.1, vol: 0.025, delay: i * 0.12 });
-        }
-      }
     }
   };
 
@@ -33190,6 +33346,9 @@ void main() {
   var SHOVE_RANGE = 2.6;
   var SHOVE_COOLDOWN = 0.6;
   var SHOVE_STRENGTH = 5.5;
+  var DASH_SPEED = 17;
+  var DASH_DURATION = 0.16;
+  var DASH_COOLDOWN = 0.7;
   var canvas = document.querySelector("#game-canvas");
   var hudEl = document.querySelector("#hud");
   var overlayEl = document.querySelector("#overlay");
@@ -33200,6 +33359,8 @@ void main() {
   var vignetteEl = document.querySelector("#vignette");
   var hitmarkerEl = document.querySelector("#hitmarker");
   var hintEl = document.querySelector("#controls-hint");
+  var chargeWrapEl = document.querySelector("#charge-wrap");
+  var chargeFillEl = document.querySelector("#charge-fill");
   var allSoundLabels = () => document.querySelectorAll(".sound-label");
   var renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
@@ -33225,8 +33386,8 @@ void main() {
   };
   var camYaw = Math.PI;
   var camPitch = 0.28;
-  var camDistBase = 5.4;
-  var CAM_SHOULDER = 0.85;
+  var camDistBase = 4.3;
+  var CAM_SHOULDER = 1;
   var camDist = camDistBase;
   var camShake = 0;
   var menuAngle = 0;
@@ -33457,6 +33618,10 @@ void main() {
       this.shove = 0;
       this.shoveTimer = 0;
       this.shoveCooldown = 0;
+      this.dashTimer = 0;
+      this.dashCooldown = 0;
+      this.dashVel = new Vector2();
+      this.moveDir = new Vector2();
       this.health = MAX_HEALTH;
       this.dead = false;
       this.invuln = 0;
@@ -33482,6 +33647,10 @@ void main() {
       this.shove = 0;
       this.shoveTimer = 0;
       this.shoveCooldown = 0;
+      this.dashTimer = 0;
+      this.dashCooldown = 0;
+      this.dashVel = new Vector2();
+      this.moveDir = new Vector2();
       this.health = MAX_HEALTH;
       this.dead = false;
       this.invuln = 0;
@@ -33517,12 +33686,19 @@ void main() {
         const move = new Vector3(cf.x * iz + cr.x * ix, 0, cf.z * iz + cr.z * ix);
         const len = move.length();
         if (len > 1) move.divideScalar(len);
-        const sprint = keys.has("ShiftLeft") || keys.has("ShiftRight");
         const inWater = waterDepth(this.pos.x, this.pos.z) > 0.08;
-        const targetSpeed = (this.charging ? 0.62 : 1) * (sprint ? 8.6 : 6) * (inWater ? 0.55 : 1);
-        const desired = move.multiplyScalar(targetSpeed);
-        this.vel.x = damp(this.vel.x, desired.x, 10, dt);
-        this.vel.z = damp(this.vel.z, desired.z, 10, dt);
+        this.moveDir.set(move.x, move.z);
+        if (this.dashTimer > 0) {
+          this.dashTimer -= dt;
+          this.vel.x = this.dashVel.x;
+          this.vel.z = this.dashVel.y;
+        } else {
+          const targetSpeed = 6 * (inWater ? 0.55 : 1);
+          const desired = move.multiplyScalar(targetSpeed);
+          this.vel.x = damp(this.vel.x, desired.x, 10, dt);
+          this.vel.z = damp(this.vel.z, desired.z, 10, dt);
+        }
+        this.dashCooldown = Math.max(0, this.dashCooldown - dt);
         this.speed = Math.hypot(this.vel.x, this.vel.z);
         this.pos.x += this.vel.x * dt;
         this.pos.z += this.vel.z * dt;
@@ -33548,6 +33724,7 @@ void main() {
           this.pos.y = ground;
           this.grounded = true;
           this.velY = 0;
+          audio.landing("grass", 0.6);
         }
       } else {
         this.pos.y = playerGroundHeight(this.pos.x, this.pos.z);
@@ -33563,7 +33740,7 @@ void main() {
         this.stepTimer -= dt * this.speed;
         if (this.stepTimer <= 0) {
           this.stepTimer = 0.55;
-          audio.step(clamp2(this.speed / 6, 0.4, 1));
+          audio.step("grass", clamp2(this.speed / 6, 0.4, 1));
         }
       }
       if (control && this.charging) {
@@ -33584,7 +33761,7 @@ void main() {
       animateArcher(this.rig, {
         walkPhase: this.walkPhase,
         move: this.moveAmount,
-        sprint: this.speed > 7 ? 1 : 0,
+        sprint: this.dashTimer > 0 ? 1 : 0,
         aim: this.aimBlend,
         draw: this.draw,
         shove: this.shove,
@@ -33612,6 +33789,23 @@ void main() {
         this.deathT = 0;
         triggerLoss();
       }
+    }
+    dash() {
+      if (this.dead || this.dashCooldown > 0) return;
+      this.dashCooldown = DASH_COOLDOWN;
+      this.dashTimer = DASH_DURATION;
+      let dx;
+      let dz;
+      if (this.moveDir.lengthSq() > 0.02) {
+        dx = this.moveDir.x;
+        dz = this.moveDir.y;
+      } else {
+        dx = Math.sin(camYaw);
+        dz = Math.cos(camYaw);
+      }
+      const len = Math.hypot(dx, dz) || 1;
+      this.dashVel.set(dx / len * DASH_SPEED, dz / len * DASH_SPEED);
+      audio.dash();
     }
   };
   function resolvePlayer(pos) {
@@ -34223,6 +34417,7 @@ void main() {
   function showOverlay(kind) {
     overlayEl.classList.remove("hidden");
     hudEl.classList.add("hidden");
+    if (chargeWrapEl) chargeWrapEl.classList.remove("show");
     overlayEl.innerHTML = overlayMarkup(kind);
     updateSoundLabels();
   }
@@ -34250,7 +34445,7 @@ void main() {
           <div class="kbd-row"><span class="kbd">Clique dir.</span> segurar pra armar</div>
           <div class="kbd-row"><span class="kbd">Soltar dir.</span> atirar</div>
           <div class="kbd-row"><span class="kbd">Clique esq.</span> empurrar</div>
-          <div class="kbd-row"><span class="kbd">Shift</span> correr \xB7 <span class="kbd">Espa\xE7o</span> pular</div>
+          <div class="kbd-row"><span class="kbd">Shift</span> dash \xB7 <span class="kbd">Espa\xE7o</span> pular</div>
           <div class="kbd-row"><span class="kbd">Esc</span> pausar \xB7 <span class="kbd">R</span> reiniciar</div>
         </div>
         <p class="footnote">Feito para teclado e mouse. Use fones para a trilha ambiente.</p>
@@ -34395,7 +34590,11 @@ void main() {
   }
   function onKeyDown(e) {
     if (e.code === "Space") e.preventDefault();
+    const wasDown = keys.has(e.code);
     keys.add(e.code);
+    if ((e.code === "ShiftLeft" || e.code === "ShiftRight") && state.mode === "playing" && !wasDown) {
+      player.dash();
+    }
     if (e.code === "KeyM") {
       audio.init();
       audio.toggle();
@@ -34485,12 +34684,15 @@ void main() {
       updateParticles(dt);
       updateDiscovery();
       updateReticle();
+      updateChargeBar();
     } else {
       updateParticles(dt);
       updateSunlight(player ? player.pos : new Vector3(0, 0, 0));
     }
+    const anyAlerted = state.mode === "playing" && enemies.some((e) => e.alive && e.alerted);
+    audio.setCombat(anyAlerted);
     world.updateAmbient(dt, time, camera);
-    audio.updateAmbient(time);
+    audio.updateAmbient(time, dt);
     renderer.render(scene, camera);
   }
   function updateEnemies(dt, time, active) {
@@ -34510,6 +34712,16 @@ void main() {
     reticleEl.classList.toggle("enemy", targeting);
     reticleEl.classList.toggle("aiming", player.charging);
     reticleEl.classList.toggle("charged", player.charging && player.charge >= MAX_CHARGE);
+  }
+  function updateChargeBar() {
+    if (player && player.charging && state.mode === "playing" && !player.dead && state.endTimer <= 0) {
+      const ratio = clamp2(player.charge / MAX_CHARGE, 0, 1);
+      chargeWrapEl.classList.add("show");
+      chargeFillEl.style.width = `${(ratio * 100).toFixed(1)}%`;
+      chargeFillEl.classList.toggle("full", ratio >= 1);
+    } else {
+      chargeWrapEl.classList.remove("show");
+    }
   }
   function init() {
     player = new Player();

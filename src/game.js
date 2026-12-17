@@ -31,6 +31,9 @@ const ARROW_GRAVITY = 8.0;
 const SHOVE_RANGE = 2.6;
 const SHOVE_COOLDOWN = 0.6;
 const SHOVE_STRENGTH = 5.5;
+const DASH_SPEED = 17;
+const DASH_DURATION = 0.16;
+const DASH_COOLDOWN = 0.7;
 
 // ---- Elementos da interface --------------------------------------------
 const canvas = document.querySelector('#game-canvas');
@@ -43,6 +46,8 @@ const toastEl = document.querySelector('#toast');
 const vignetteEl = document.querySelector('#vignette');
 const hitmarkerEl = document.querySelector('#hitmarker');
 const hintEl = document.querySelector('#controls-hint');
+const chargeWrapEl = document.querySelector('#charge-wrap');
+const chargeFillEl = document.querySelector('#charge-fill');
 const allSoundLabels = () => document.querySelectorAll('.sound-label');
 
 // ---- Renderizador e cena ------------------------------------------------
@@ -76,8 +81,8 @@ const state = {
 // Câmera (terceira pessoa orbitável).
 let camYaw = Math.PI;
 let camPitch = 0.28;
-const camDistBase = 5.4;
-const CAM_SHOULDER = 0.85;
+const camDistBase = 4.3;
+const CAM_SHOULDER = 1.0;
 let camDist = camDistBase;
 let camShake = 0;
 let shakeX = 0;
@@ -335,6 +340,10 @@ class Player {
     this.shove = 0;
     this.shoveTimer = 0;
     this.shoveCooldown = 0;
+    this.dashTimer = 0;
+    this.dashCooldown = 0;
+    this.dashVel = new THREE.Vector2();
+    this.moveDir = new THREE.Vector2();
     this.health = MAX_HEALTH;
     this.dead = false;
     this.invuln = 0;
@@ -361,6 +370,10 @@ class Player {
     this.shove = 0;
     this.shoveTimer = 0;
     this.shoveCooldown = 0;
+    this.dashTimer = 0;
+    this.dashCooldown = 0;
+    this.dashVel = new THREE.Vector2();
+    this.moveDir = new THREE.Vector2();
     this.health = MAX_HEALTH;
     this.dead = false;
     this.invuln = 0;
@@ -401,12 +414,19 @@ class Player {
       const len = move.length();
       if (len > 1) move.divideScalar(len);
 
-      const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
       const inWater = waterDepth(this.pos.x, this.pos.z) > 0.08;
-      const targetSpeed = (this.charging ? 0.62 : 1) * (sprint ? 8.6 : 6.0) * (inWater ? 0.55 : 1);
-      const desired = move.multiplyScalar(targetSpeed);
-      this.vel.x = damp(this.vel.x, desired.x, 10, dt);
-      this.vel.z = damp(this.vel.z, desired.z, 10, dt);
+      this.moveDir.set(move.x, move.z);
+      if (this.dashTimer > 0) {
+        this.dashTimer -= dt;
+        this.vel.x = this.dashVel.x;
+        this.vel.z = this.dashVel.y;
+      } else {
+        const targetSpeed = 6.0 * (inWater ? 0.55 : 1);
+        const desired = move.multiplyScalar(targetSpeed);
+        this.vel.x = damp(this.vel.x, desired.x, 10, dt);
+        this.vel.z = damp(this.vel.z, desired.z, 10, dt);
+      }
+      this.dashCooldown = Math.max(0, this.dashCooldown - dt);
       this.speed = Math.hypot(this.vel.x, this.vel.z);
 
       this.pos.x += this.vel.x * dt;
@@ -437,6 +457,7 @@ class Player {
         this.pos.y = ground;
         this.grounded = true;
         this.velY = 0;
+        audio.landing('grass', 0.6);
       }
     } else {
       this.pos.y = playerGroundHeight(this.pos.x, this.pos.z);
@@ -457,7 +478,7 @@ class Player {
       this.stepTimer -= dt * this.speed;
       if (this.stepTimer <= 0) {
         this.stepTimer = 0.55;
-        audio.step(clamp(this.speed / 6, 0.4, 1));
+        audio.step('grass', clamp(this.speed / 6, 0.4, 1));
       }
     }
 
@@ -483,7 +504,7 @@ class Player {
     animateArcher(this.rig, {
       walkPhase: this.walkPhase,
       move: this.moveAmount,
-      sprint: this.speed > 7 ? 1 : 0,
+      sprint: this.dashTimer > 0 ? 1 : 0,
       aim: this.aimBlend,
       draw: this.draw,
       shove: this.shove,
@@ -514,6 +535,24 @@ class Player {
       this.deathT = 0;
       triggerLoss();
     }
+  }
+
+  dash() {
+    if (this.dead || this.dashCooldown > 0) return;
+    this.dashCooldown = DASH_COOLDOWN;
+    this.dashTimer = DASH_DURATION;
+    let dx;
+    let dz;
+    if (this.moveDir.lengthSq() > 0.02) {
+      dx = this.moveDir.x;
+      dz = this.moveDir.y;
+    } else {
+      dx = Math.sin(camYaw);
+      dz = Math.cos(camYaw);
+    }
+    const len = Math.hypot(dx, dz) || 1;
+    this.dashVel.set((dx / len) * DASH_SPEED, (dz / len) * DASH_SPEED);
+    audio.dash();
   }
 }
 
@@ -1193,6 +1232,7 @@ function setPointerLockFailed() {
 function showOverlay(kind) {
   overlayEl.classList.remove('hidden');
   hudEl.classList.add('hidden');
+  if (chargeWrapEl) chargeWrapEl.classList.remove('show');
   overlayEl.innerHTML = overlayMarkup(kind);
   updateSoundLabels();
 }
@@ -1222,7 +1262,7 @@ function overlayMarkup(kind) {
           <div class="kbd-row"><span class="kbd">Clique dir.</span> segurar pra armar</div>
           <div class="kbd-row"><span class="kbd">Soltar dir.</span> atirar</div>
           <div class="kbd-row"><span class="kbd">Clique esq.</span> empurrar</div>
-          <div class="kbd-row"><span class="kbd">Shift</span> correr · <span class="kbd">Espaço</span> pular</div>
+          <div class="kbd-row"><span class="kbd">Shift</span> dash · <span class="kbd">Espaço</span> pular</div>
           <div class="kbd-row"><span class="kbd">Esc</span> pausar · <span class="kbd">R</span> reiniciar</div>
         </div>
         <p class="footnote">Feito para teclado e mouse. Use fones para a trilha ambiente.</p>
@@ -1378,7 +1418,11 @@ function updateDiscovery() {
 // ---- Entrada -------------------------------------------------------------
 function onKeyDown(e) {
   if (e.code === 'Space') e.preventDefault();
+  const wasDown = keys.has(e.code);
   keys.add(e.code);
+  if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && state.mode === 'playing' && !wasDown) {
+    player.dash();
+  }
   if (e.code === 'KeyM') {
     audio.init();
     audio.toggle();
@@ -1482,13 +1526,16 @@ function loop(now) {
     updateParticles(dt);
     updateDiscovery();
     updateReticle();
+    updateChargeBar();
   } else {
     updateParticles(dt);
     updateSunlight(player ? player.pos : new THREE.Vector3(0, 0, 0));
   }
 
+  const anyAlerted = state.mode === 'playing' && enemies.some((e) => e.alive && e.alerted);
+  audio.setCombat(anyAlerted);
   world.updateAmbient(dt, time, camera);
-  audio.updateAmbient(time);
+  audio.updateAmbient(time, dt);
   renderer.render(scene, camera);
 }
 
@@ -1510,6 +1557,17 @@ function updateReticle() {
   reticleEl.classList.toggle('enemy', targeting);
   reticleEl.classList.toggle('aiming', player.charging);
   reticleEl.classList.toggle('charged', player.charging && player.charge >= MAX_CHARGE);
+}
+
+function updateChargeBar() {
+  if (player && player.charging && state.mode === 'playing' && !player.dead && state.endTimer <= 0) {
+    const ratio = clamp(player.charge / MAX_CHARGE, 0, 1);
+    chargeWrapEl.classList.add('show');
+    chargeFillEl.style.width = `${(ratio * 100).toFixed(1)}%`;
+    chargeFillEl.classList.toggle('full', ratio >= 1);
+  } else {
+    chargeWrapEl.classList.remove('show');
+  }
 }
 
 // ---- Inicialização -------------------------------------------------------

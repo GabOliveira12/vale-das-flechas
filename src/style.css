@@ -209,6 +209,51 @@ body {
   box-shadow: 0 0 12px rgba(255, 215, 106, 0.8);
 }
 
+/* ---------- Barra de carga do arco ---------- */
+#charge-wrap {
+  position: absolute;
+  left: 50%;
+  bottom: 74px;
+  transform: translateX(-50%);
+  width: 230px;
+  height: 13px;
+  background: rgba(14, 26, 22, 0.65);
+  border: 1px solid rgba(251, 242, 223, 0.25);
+  border-radius: 999px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+  backdrop-filter: blur(4px);
+}
+
+#charge-wrap.show {
+  opacity: 1;
+}
+
+#charge-fill {
+  height: 100%;
+  width: 0%;
+  background: #f7c795;
+  border-radius: 999px;
+  box-shadow: 0 0 10px rgba(247, 199, 149, 0.7);
+  transition: width 0.04s linear, background-color 0.12s ease;
+}
+
+#charge-fill.full {
+  background: #ff4a3c;
+  box-shadow: 0 0 14px rgba(255, 74, 60, 0.85);
+  animation: chargeVibrate 0.08s linear infinite;
+}
+
+@keyframes chargeVibrate {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(1px, 0); }
+  50% { transform: translate(-1px, 1px); }
+  75% { transform: translate(1px, -1px); }
+  100% { transform: translate(0, 0); }
+}
+
 /* ---------- Marcador de acerto ---------- */
 #hitmarker {
   position: absolute;
