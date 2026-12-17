@@ -34615,7 +34615,7 @@ void main() {
     if (document.pointerLockElement === canvas && state.mode === "playing") {
       camYaw -= e.movementX * 22e-4;
       camPitch += e.movementY * 2e-3;
-      camPitch = clamp2(camPitch, -0.08, 0.88);
+      camPitch = clamp2(camPitch, -1.55, 1.55);
     }
   }
   function onMouseDown(e) {
@@ -34674,7 +34674,7 @@ void main() {
         if (keys.has("ArrowRight")) camYaw -= 2.2 * dt;
         if (keys.has("ArrowUp")) camPitch -= 1.5 * dt;
         if (keys.has("ArrowDown")) camPitch += 1.5 * dt;
-        camPitch = clamp2(camPitch, -0.08, 0.88);
+        camPitch = clamp2(camPitch, -1.55, 1.55);
       }
       player.update(dt, time);
       updateCamera(dt);
