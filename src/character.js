@@ -4,6 +4,7 @@ import { clamp, lerp } from './config.js';
 
 let archerTemplate = null;
 let enemyTemplate = null;
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
 export function setArcherTemplate(template) {
   archerTemplate = template;
@@ -13,28 +14,6 @@ export function setEnemyTemplate(template) {
   enemyTemplate = template;
 }
 
-
-// Poses de mira refeitas com IK no Blender: mão direita segura o arco à frente,
-// mão esquerda leva a flecha ao nock e puxa a corda. (x, y, z, w)
-const AIM_POSE = {
-  Aim_Start: {
-    upperarm_r: [-0.419454, 0.05378, 0.44362, 0.790169],
-    lowerarm_r: [-0.397556, 0.024183, 0.210727, 0.892725],
-    hand_r: [0.837936, 0.326748, 0.024893, 0.43644],
-    upperarm_l: [-0.73858, -0.028533, 0.210501, 0.639825],
-    lowerarm_l: [-0.074789, -0.03602, 0.036712, 0.995872],
-    hand_l: [0.416152, -0.004457, -0.701088, 0.579027],
-  },
-  Aim_Draw: {
-    upperarm_r: [-0.419454, 0.05378, 0.44362, 0.790169],
-    lowerarm_r: [-0.397556, 0.024183, 0.210727, 0.892725],
-    hand_r: [0.837936, 0.326748, 0.024894, 0.43644],
-    upperarm_l: [-0.688669, -0.08236, -0.010555, 0.720306],
-    lowerarm_l: [-0.393479, -0.086858, 0.318907, 0.857863],
-    hand_l: [0.573738, -0.098985, -0.761385, 0.285167],
-  },
-};
-const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
 // Curvas de balanço vertical (pelve) amostradas do pacote character-motions.glb.
 const MOTION_BOB = {
@@ -263,7 +242,7 @@ function buildMaterials(palette) {
 }
 
 export function createArcher({ enemy = false } = {}) {
-  if (enemy && enemyTemplate) return createGlbRig(enemyTemplate, true, 'otter');
+  if (enemy && enemyTemplate) return createGlbRig(enemyTemplate, true, 'otter', archerTemplate ? archerTemplate.animations : null);
   if (archerTemplate) return createGlbRig(archerTemplate, enemy);
   const palette = enemy ? ENEMY_PALETTE : PLAYER_PALETTE;
   const m = buildMaterials(palette);
@@ -542,7 +521,7 @@ export function animateArcher(rig, p) {
 const _aimTempQuat = new THREE.Quaternion();
 const _aimTempVec = new THREE.Vector3();
 
-function createGlbRig(template, enemy, variant = 'archer') {
+function createGlbRig(template, enemy, variant = 'archer', clips = null) {
   const root = new THREE.Group();
   const visual = new THREE.Group();
   root.add(visual);
@@ -590,46 +569,17 @@ function createGlbRig(template, enemy, variant = 'archer') {
     o.material = cloned.length === 1 ? cloned[0] : cloned;
   });
 
-  // Mistura das animações esqueléticas (Idle/Walk/Jog/Sprint).
+  // Todos os clipes retargeted do pacote dos FBX. Quem escolhe o estado é
+  // animateGlbArcher; aqui só deixamos todos disponíveis no mixer.
   const mixer = new THREE.AnimationMixer(model);
   const actions = {};
-  const locomotion = ['Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop', 'Sprint_Loop'];
-  for (const clip of template.animations || []) {
-    if (!locomotion.includes(clip.name)) continue;
+  for (const clip of clips || template.animations || []) {
     const action = mixer.clipAction(clip);
     action.enabled = true;
     action.setEffectiveWeight(0);
-    action.play();
     actions[clip.name] = action;
   }
-  if (actions.Idle_Loop) actions.Idle_Loop.setEffectiveWeight(1);
-
-  // Rotações locais das poses de arco (lidas dos clipes Aim_Start/Aim_Draw).
-  const aimBones = ['upperarm_r', 'lowerarm_r', 'hand_r', 'upperarm_l', 'lowerarm_l', 'hand_l'];
-  const aimStart = {};
-  const aimDraw = {};
-  const clipStart = (template.animations || []).find((c) => c.name === 'Aim_Start');
-  const clipDraw = (template.animations || []).find((c) => c.name === 'Aim_Draw');
-  const readQuat = (clip, bone) => {
-    if (!clip) return null;
-    const tr = clip.tracks.find((t) => t.name === `${bone}.quaternion`);
-    if (!tr) return null;
-    return new THREE.Quaternion(tr.values[0], tr.values[1], tr.values[2], tr.values[3]);
-  };
-  const aimBoneObjects = {};
-  for (const b of aimBones) {
-    const qs = readQuat(clipStart, b);
-    const qd = readQuat(clipDraw, b);
-    if (qs) aimStart[b] = qs;
-    if (qd) aimDraw[b] = qd;
-    const obj = model.getObjectByName(b);
-    if (obj) aimBoneObjects[b] = obj;
-  }
-  // Poses novas (IK) têm prioridade sobre as antigas gravadas nos clipes.
-  for (const b of aimBones) {
-    if (AIM_POSE.Aim_Start[b]) aimStart[b] = new THREE.Quaternion(...AIM_POSE.Aim_Start[b]);
-    if (AIM_POSE.Aim_Draw[b]) aimDraw[b] = new THREE.Quaternion(...AIM_POSE.Aim_Draw[b]);
-  }
+  const anim = { state: '', action: null };
 
   const handR = model.getObjectByName('hand_r');
   const handL = model.getObjectByName('hand_l');
@@ -670,65 +620,129 @@ function createGlbRig(template, enemy, variant = 'archer') {
     nockedRequested: false,
     mixer,
     actions,
-    aimStart,
-    aimDraw,
-    aimBoneObjects,
+    anim,
     handR,
     handL,
   };
 }
 
+const GLB_AIM_DRAW_TIME = 0.7;
+const GLB_DASH_TIME = 0.7;
+const GLB_HIT_TIME = 0.55;
+const GLB_LAND_TIME = 0.7;
+const GLB_SHOVE_TIME = 0.55;
+
+function startGlbAnim(rig, name, timeScale, once, fade) {
+  const next = rig.actions[name];
+  if (!next) return;
+  if (rig.anim.state === name) {
+    next.timeScale = timeScale;
+    return;
+  }
+  const prev = rig.anim.action;
+  next.reset();
+  next.enabled = true;
+  next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
+  next.clampWhenFinished = once;
+  next.timeScale = timeScale;
+  next.setEffectiveWeight(1);
+  next.play();
+  if (prev && prev !== next) {
+    next.crossFadeFrom(prev, fade, false);
+    // Depois do crossfade, desliga o clipe antigo para não pesarem 39 clipes.
+    setTimeout(() => {
+      if (rig.anim.action !== prev && prev.isRunning()) prev.stop();
+    }, Math.ceil(fade * 1000) + 30);
+  }
+  rig.anim.state = name;
+  rig.anim.action = next;
+}
+
+function glbClipTime(rig, name) {
+  const a = rig.actions[name];
+  return a ? Math.max(0.05, a.getClip().duration) : 1;
+}
+
+function moveSuffix(p) {
+  const mx = p.moveX || 0, mz = p.moveZ || 0;
+  if (Math.abs(mx) > Math.abs(mz) * 1.05) return mx >= 0 ? 'right' : 'left';
+  if (mz < -0.05) return 'back';
+  return 'forward';
+}
+
 function animateGlbArcher(rig, p) {
-  const time = p.time || 0;
   const dt = p.dt === undefined ? 0 : p.dt;
-  const move = clamp(p.move || 0, 0, 1.25);
-  const aim = clamp(p.aim || 0, 0, 1);
-  const draw = clamp(p.draw || 0, 0, 1);
-  const shove = clamp(p.shove || 0, 0, 1);
-  const sprint = clamp(p.sprint || 0, 0, 1);
   const crouch = clamp(p.crouch || 0, 0, 1);
-  const ph = p.walkPhase || 0;
+  const move = Math.max(0, p.move || 0);
+  let name = 'standing idle 01';
+  let timeScale = 1;
+  let once = false;
+  let fade = 0.16;
+  let aiming = false;
 
-  let key = 'Idle_Loop';
-  let curveKey = 'idle';
-  if (sprint > 0.5) {
-    key = 'Sprint_Loop';
-    curveKey = 'sprint';
-  } else if (move > 0.75) {
-    key = 'Jog_Fwd_Loop';
-    curveKey = 'jog';
-  } else if (move > 0.1) {
-    key = 'Walk_Loop';
-    curveKey = 'walk';
+  if (p.dead) {
+    name = p.deathClip || 'standing death backward 01';
+    once = true;
+    timeScale = p.deathTimeScale || 1.55;
+    fade = 0.1;
+  } else if (p.fainted) {
+    name = p.faintClip || 'standing death forward 01';
+    once = true;
+    timeScale = p.faintTimeScale || 1.6;
+    fade = 0.1;
+  } else if (p.dash) {
+    name = 'standing dive forward';
+    once = true;
+    timeScale = glbClipTime(rig, name) / GLB_DASH_TIME;
+    fade = 0.06;
+  } else if (p.hit > 0) {
+    name = p.hitHead ? 'standing react small from headshot' : 'standing react small from front';
+    once = true;
+    timeScale = glbClipTime(rig, name) / GLB_HIT_TIME;
+    fade = 0.06;
+  } else if (p.shoveTime > 0) {
+    name = 'standing melee punch';
+    once = true;
+    timeScale = glbClipTime(rig, name) / GLB_SHOVE_TIME;
+    fade = 0.05;
+  } else if (p.charging) {
+    const suffix = moveSuffix(p);
+    if (move > 0.18) {
+      name = `standing aim walk ${suffix}`;
+      timeScale = 1.08;
+      fade = 0.16;
+    } else if ((p.holdTime || 0) < GLB_AIM_DRAW_TIME) {
+      name = 'standing draw arrow';
+      timeScale = glbClipTime(rig, name) / GLB_AIM_DRAW_TIME;
+      fade = 0.18;
+    } else {
+      name = 'standing aim overdraw';
+      fade = 0.22;
+    }
+    aiming = true;
+  } else if (p.recoil > 0) {
+    name = 'standing aim recoil';
+    once = true;
+    fade = 0.08;
+  } else if (p.grounded === false) {
+    name = 'fall a loop';
+    fade = 0.1;
+  } else if (p.land > 0) {
+    name = 'fall a land to standing idle 01';
+    once = true;
+    timeScale = glbClipTime(rig, name) / GLB_LAND_TIME;
+    fade = 0.08;
+  } else if (move > 0.14) {
+    const fast = move > 0.6;
+    name = `${fast ? 'standing run' : 'standing walk'} ${moveSuffix(p)}`;
+    timeScale = fast ? 1.0 : 1.0;
+    fade = 0.18;
   }
 
-  // Crossfade entre os clipes de locomoção.
-  const k = 1 - Math.exp(-10 * Math.max(dt, 0.0001));
-  for (const [name, action] of Object.entries(rig.actions)) {
-    const target = name === key ? 1 : 0;
-    const w = action.getEffectiveWeight();
-    const nw = w + (target - w) * k;
-    action.setEffectiveWeight(nw < 0.001 ? 0 : nw);
-  }
-  if (rig.actions.Walk_Loop) rig.actions.Walk_Loop.timeScale = 1.15;
-  if (rig.actions.Jog_Fwd_Loop) rig.actions.Jog_Fwd_Loop.timeScale = 1.25;
-  if (rig.actions.Sprint_Loop) rig.actions.Sprint_Loop.timeScale = 1.35;
-  if (rig.actions.Idle_Loop) rig.actions.Idle_Loop.timeScale = 1.0;
-
+  startGlbAnim(rig, name, timeScale, once, fade);
   if (rig.mixer) rig.mixer.update(dt);
 
-  // Sobrepõe os braços com a pose de arco (mira -> puxada).
-  if (aim > 0.001) {
-    for (const [bname, qStart] of Object.entries(rig.aimStart)) {
-      const bone = rig.aimBoneObjects[bname];
-      if (!bone) continue;
-      const qDraw = rig.aimDraw[bname] || qStart;
-      _aimTempQuat.copy(qStart).slerp(qDraw, draw);
-      bone.quaternion.slerp(_aimTempQuat, aim);
-    }
-  }
-
-  // Ponto de saída da flecha: acompanha a mão direita (do arco) e o desenho.
+  // Ponto de saída da flecha: acompanha a mão direita (do arco).
   if (rig.handR) {
     rig.handR.getWorldPosition(_aimTempVec);
     rig.root.worldToLocal(_aimTempVec);
@@ -738,7 +752,6 @@ function animateGlbArcher(rig, p) {
   }
   if (rig.nocked) {
     if (rig.handL) {
-      // A flecha é segurada pela mão que puxa a corda, apontando para o arco.
       rig.handL.getWorldPosition(_aimTempVec);
       rig.root.worldToLocal(_aimTempVec);
       rig.nocked.position.copy(_aimTempVec);
@@ -748,34 +761,12 @@ function animateGlbArcher(rig, p) {
         toBow.normalize();
         rig.nocked.quaternion.setFromUnitVectors(Z_AXIS, toBow);
       }
-    } else {
-      rig.nocked.position.copy(rig.bow.position);
-      rig.nocked.position.y += 0.02;
-      rig.nocked.position.z -= draw * 0.32;
-      rig.nocked.quaternion.identity();
     }
-    rig.nocked.visible = rig.nockedRequested && aim > 0.15;
+    rig.nocked.visible = rig.nockedRequested && aiming;
   }
 
-  // Balanço do corpo + exageros (dash, empurrão, mira, pulo).
-  const active = rig.actions[key];
-  let phaseU = 0;
-  if (active) {
-    const dur = active.getClip().duration || 1;
-    phaseU = ((active.time / dur) % 1 + 1) % 1;
-  }
-  const curveBob = sampleCurve(MOTION_BOB[curveKey], phaseU) * 1.15;
-  const breathe = Math.sin(time * 1.8) * 0.008 * (1 - Math.min(1, move));
-  rig.visual.position.set(
-    Math.sin(ph) * 0.012 * move,
-    curveBob + breathe - shove * 0.04,
-    shove * 0.24,
-  );
-  rig.visual.rotation.x = move * 0.02 + sprint * 0.10 + aim * 0.04 + shove * 0.2;
-  rig.visual.rotation.z = Math.sin(ph) * 0.025 * move;
-  rig.visual.rotation.y = Math.sin(ph) * 0.02 * move;
-  rig.visual.scale.set(1 + shove * 0.03, (1 - shove * 0.05) * (1 - 0.18 * crouch), 1);
-  if (p.grounded === false) rig.visual.rotation.x = -0.05;
+  // O agachado continua sendo um "achatamento" curto do modelo sobre os pés.
+  rig.visual.scale.set(1, 1 - 0.18 * crouch, 1);
 }
 
 export function setNockedVisible(rig, visible) {

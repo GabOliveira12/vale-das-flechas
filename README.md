@@ -20,7 +20,7 @@ Um jogo 3D de teste, em terceira pessoa e mundo aberto simples, com visual low-p
 | Carregar o arco | Segurar botão direito (até 0,7 s para carga máxima) |
 | Atirar flecha | Soltar o botão direito (quanto mais carga, mais longe) |
 | Empurrar | Clique esquerdo |
-| Dash (0,7 s de recarga) | `Shift` |
+| Dash / rolamento (0,95 s de recarga) | `Shift` |
 | Pular | `Espaço` |
 | Pausar | `Esc` |
 | Reiniciar | `R` |
@@ -38,7 +38,7 @@ Um jogo 3D de teste, em terceira pessoa e mundo aberto simples, com visual low-p
 | Atirar flecha | Soltar **R2** |
 | Pular | **A** |
 | Empurrar | **L2** |
-| Dash | **R1** |
+| Dash / rolamento | **R1** |
 | Pausar / continuar | **Start** |
 | Mapa | **Select** |
 | Furtivo (agachar) | Segurar **L3** |
@@ -71,8 +71,10 @@ A HUD de jogo (calendário/relógio, retrato, corações, contador de arqueiros,
 
 ## Inimigos, noite e som
 
-- Os arqueiros inimigos agora são as **lontras arqueiras** de `otter_rigged.glb` (malha decimada em ~8 mil triângulos, textura 512 px, 23 ossos e clipes reaproveitados de Idle/Walk/Jog/Sprint). A animação de mira foi refeita: a mão direita estende e segura o arco, a esquerda leva a flecha ao nock e a puxa junto com a corda.
-- O vale ficou mais sombrio: céu crepuscular mais fundo com estrelas, névoa mais fechada, luz mais fria/baixa e uma revoada de corvos circulando.
+- Os arqueiros inimigos agora são as **lontras arqueiras** de `otter_rigged.glb` (malha decimada em ~8 mil triângulos, textura 512 px, 23 ossos).
+- As animações do jogador e das lontras foram refeitas a partir dos FBX de **Longbow Aiming Pack / Pro Longbow Pack** (retarget espelhado para o esqueleto do jogo): `standing draw arrow` → `standing aim overdraw` → `standing aim recoil`, caminhada/corrida nas quatro direções, pulo/queda/aterrissagem, reação a dano/headshot, soco e morte para os dois lados.
+- O **dash** agora é um **rolamento** (`standing dive forward`), e desmaio/morte usam as quedas `standing death forward/backward 01` em vez da rotação rígida antiga.
+- O vale ficou mais sombrio: céu crepuscular mais fundo com estrelas, névoa mais fechada, luz mais fria/baixa e uma revoada de corvos circulando. O minimapa de papel e o mapa grande mostram trilhas, água, vegetação e os cones de visão em tempo real.
 - Nova trilha: **piano de terror** no menu, **drone de suspense** explorando e **ambiente de pesadelo** em combate. Sons novos para encaixar a flecha, puxar o arco, disparar, flecha passando no ar, impacto e um estalo especial de **headshot** (arquivos em `assets/audio/`).
 
 Objetivo: derrotar os **6 arqueiros** espalhados pelo vale. Você tem **5 corações** e vence ao derrubar todos.

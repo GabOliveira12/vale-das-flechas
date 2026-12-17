@@ -39,9 +39,9 @@ const ARROW_GRAVITY = 8.0;
 const SHOVE_RANGE = 2.6;
 const SHOVE_COOLDOWN = 0.6;
 const SHOVE_STRENGTH = 5.5;
-const DASH_SPEED = 17;
-const DASH_DURATION = 0.16;
-const DASH_COOLDOWN = 0.7;
+const DASH_SPEED = 6.5;
+const DASH_DURATION = 0.65;
+const DASH_COOLDOWN = 0.95;
 const BASE_FOV = 58;
 const MAX_ZOOM = 0.7;
 const SLOW_MIN = 0.35;
@@ -478,6 +478,17 @@ class Player {
     this.holdTime = 0;
     this.fainted = false;
     this.faintTimer = 0;
+    this.moveLocalX = 0;
+    this.moveLocalZ = 0;
+    this.recoilTimer = 0;
+    this.hitTimer = 0;
+    this.hitHead = false;
+    this.landTimer = 0;
+    this.shoveAnimTimer = 0;
+    this.deathClip = 'standing death backward 01';
+    this.deathTimeScale = 1.9;
+    this.faintClip = 'standing death forward 01';
+    this.faintTimeScale = 1.6;
     this.reset();
   }
 
@@ -512,6 +523,17 @@ class Player {
     this.holdTime = 0;
     this.fainted = false;
     this.faintTimer = 0;
+    this.moveLocalX = 0;
+    this.moveLocalZ = 0;
+    this.recoilTimer = 0;
+    this.hitTimer = 0;
+    this.hitHead = false;
+    this.landTimer = 0;
+    this.shoveAnimTimer = 0;
+    this.deathClip = 'standing death backward 01';
+    this.deathTimeScale = 1.8;
+    this.faintClip = 'standing death forward 01';
+    this.faintTimeScale = 1.6;
     this.rig.root.visible = true;
     this.rig.visual.rotation.set(0, 0, 0);
     this.rig.visual.position.set(0, 0, 0);
@@ -524,7 +546,16 @@ class Player {
     if (this.dead) {
       this.deathT += dt;
       this.pos.y = playerGroundHeight(this.pos.x, this.pos.z);
-      this.rig.visual.rotation.x = -1.3 * clamp(this.deathT / 0.5, 0, 1);
+      if (this.rig.kind === 'glb') {
+        animateArcher(this.rig, {
+          dead: true,
+          deathClip: this.deathClip,
+          deathTimeScale: this.deathTimeScale,
+          time, dt,
+        });
+      } else {
+        this.rig.visual.rotation.x = -1.3 * clamp(this.deathT / 0.5, 0, 1);
+      }
       this.rig.root.position.copy(this.pos);
       this.rig.root.rotation.y = this.yaw;
       return;
@@ -532,8 +563,17 @@ class Player {
 
     if (this.fainted) {
       this.faintTimer -= dt;
-      const fall = clamp((FAINT_DOWN_TIME - this.faintTimer) / 0.3, 0, 1);
-      this.rig.visual.rotation.x = -1.35 * fall;
+      if (this.rig.kind === 'glb') {
+        animateArcher(this.rig, {
+          fainted: true,
+          faintClip: this.faintClip,
+          faintTimeScale: this.faintTimeScale,
+          time, dt,
+        });
+      } else {
+        const fall = clamp((FAINT_DOWN_TIME - this.faintTimer) / 0.3, 0, 1);
+        this.rig.visual.rotation.x = -1.35 * fall;
+      }
       if (this.faintTimer <= 0) {
         this.fainted = false;
         this.faintTimer = 0;
@@ -560,6 +600,8 @@ class Player {
       // Analógico esquerdo do controle.
       ix += gamepad.moveX;
       iz -= gamepad.moveY;
+      this.moveLocalX = clamp(ix, -1, 1);
+      this.moveLocalZ = clamp(iz, -1, 1);
 
       const move = new THREE.Vector3(cf.x * iz + cr.x * ix, 0, cf.z * iz + cr.z * ix);
       const len = move.length();
@@ -591,11 +633,14 @@ class Player {
       if ((keys.has('Space') || gamepad.jumpHeld) && this.grounded) {
         this.velY = 7.5;
         this.grounded = false;
+        this.landTimer = 0;
         audio.jump();
       }
     } else {
       this.crouching = false;
       this.speed = 0;
+      this.moveLocalX = 0;
+      this.moveLocalZ = 0;
       this.vel.x = damp(this.vel.x, 0, 8, dt);
       this.vel.z = damp(this.vel.z, 0, 8, dt);
     }
@@ -609,14 +654,16 @@ class Player {
         this.pos.y = ground;
         this.grounded = true;
         this.velY = 0;
+        this.landTimer = 0.7;
         audio.landing('grass', 0.6);
       }
     } else {
       this.pos.y = playerGroundHeight(this.pos.x, this.pos.z);
     }
 
-    // Rotação.
-    this.yaw = dampAngle(this.yaw, camYaw, 14, dt);
+    // Rotação. Durante o rolamento a orientação segue a direção do impulso.
+    if (this.dashTimer > 0) this.yaw = dampAngle(this.yaw, Math.atan2(this.dashVel.x, this.dashVel.y), 20, dt);
+    else this.yaw = dampAngle(this.yaw, camYaw, 14, dt);
 
     // Animações.
     if (this.grounded && this.speed > 0.6) {
@@ -655,6 +702,10 @@ class Player {
     this.shoveTimer = Math.max(0, this.shoveTimer - dt);
     this.shoveCooldown = Math.max(0, this.shoveCooldown - dt);
     this.shove = this.shoveTimer > 0 ? clamp(this.shoveTimer / 0.22, 0, 1) : 0;
+    this.recoilTimer = Math.max(0, this.recoilTimer - dt);
+    this.hitTimer = Math.max(0, this.hitTimer - dt);
+    this.landTimer = Math.max(0, this.landTimer - dt);
+    this.shoveAnimTimer = Math.max(0, this.shoveAnimTimer - dt);
 
     if (this.flash > 0) flashCharacter(this.rig, this.flash);
     setNockedVisible(this.rig, this.charging || this.cooldown <= 0.06);
@@ -662,10 +713,17 @@ class Player {
     animateArcher(this.rig, {
       walkPhase: this.walkPhase,
       move: this.moveAmount,
-      sprint: this.dashTimer > 0 ? 1 : 0,
-      aim: this.aimBlend,
-      draw: this.draw,
-      shove: this.shove,
+      moveX: this.moveLocalX,
+      moveZ: this.moveLocalZ,
+      charging: this.charging,
+      holdTime: this.holdTime,
+      charge: this.charge,
+      dash: this.dashTimer > 0,
+      recoil: this.recoilTimer,
+      hit: this.hitTimer,
+      hitHead: this.hitHead,
+      land: this.landTimer,
+      shoveTime: this.shoveAnimTimer,
       crouch: this.crouching ? 1 : 0,
       grounded: this.grounded,
       time,
@@ -686,6 +744,8 @@ class Player {
     this.invuln = 0.4;
     this.health = Math.max(0, this.health - amount);
     this.flash = 0.8;
+    this.hitTimer = 0.55;
+    this.hitHead = amount > 1;
     audio.hurt();
     addShake(amount > 1 ? 0.75 : 0.5);
     vignetteFlash(amount > 1 ? 0.85 : 0.6);
@@ -694,6 +754,7 @@ class Player {
     if (this.health <= 0) {
       this.dead = true;
       this.deathT = 0;
+      this.deathClip = Math.random() < 0.5 ? 'standing death forward 01' : 'standing death backward 01';
       triggerLoss();
     }
   }
@@ -724,18 +785,19 @@ class Player {
     this.holdTime = 0;
     this.draw = 0;
     this.aimBlend = 0;
+    this.recoilTimer = 0;
+    this.hitTimer = 0;
+    this.landTimer = 0;
+    this.shoveAnimTimer = 0;
     audio.faint();
     addShake(0.35);
     vignetteFlash(0.4);
     animateArcher(this.rig, {
-      walkPhase: 0,
-      move: 0,
-      sprint: 0,
-      aim: 0,
-      draw: 0,
-      shove: 0,
-      grounded: true,
+      fainted: true,
+      faintClip: this.faintClip,
+      faintTimeScale: this.faintTimeScale,
       time: 0,
+      dt: 0,
     });
     setNockedVisible(this.rig, false);
     spawnBurst(new THREE.Vector3(this.pos.x, this.pos.y + 0.3, this.pos.z), [0x9a917c, 0x7b7462], 6, { speed: 1.6, gravity: -6 });
@@ -945,6 +1007,11 @@ class Archer {
     this.cooldown = 1.2 + Math.random() * 1.4;
     this.drawing = false;
     this.draw = 0;
+    this.hitTimer = 0;
+    this.hitHead = false;
+    this.recoilTimer = 0;
+    this.deathClip = this.index % 2 ? 'standing death forward 01' : 'standing death backward 01';
+    this.deathTimeScale = 1.8;
     this.drawDuration = 1.15;
     this.strafeDir = 1;
     this.strafeTimer = 1.5;
@@ -973,6 +1040,11 @@ class Archer {
     this.cooldown = 1.2 + Math.random() * 1.4;
     this.drawing = false;
     this.draw = 0;
+    this.hitTimer = 0;
+    this.hitHead = false;
+    this.recoilTimer = 0;
+    this.deathClip = this.index % 2 ? 'standing death forward 01' : 'standing death backward 01';
+    this.deathTimeScale = 1.8;
     this.deathT = 0;
     this.knock.set(0, 0);
     this.yaw = Math.random() * Math.PI * 2;
@@ -1014,6 +1086,9 @@ class Archer {
     this.alerted = true;
     this.drawing = false;
     this.draw = 0;
+    this.hitTimer = 0.42;
+    this.hitHead = headshot;
+    this.recoilTimer = 0;
     this.bar.group.visible = true;
     this.updateBar();
     const vol = spatialVolume(Math.hypot(player.pos.x - this.pos.x, player.pos.z - this.pos.z));
@@ -1044,15 +1119,26 @@ class Archer {
   update(dt, time, active) {
     if (!this.alive) {
       this.deathT += dt;
-      const t = clamp(this.deathT / 0.45, 0, 1);
-      this.rig.visual.rotation.x = -1.35 * t;
-      if (this.deathT > 0.55) this.rig.root.position.y = this.pos.y - (this.deathT - 0.55) * 0.9;
-      if (this.deathT > 2.5) this.rig.root.visible = false;
+      if (this.rig.kind === 'glb') {
+        animateArcher(this.rig, {
+          dead: true,
+          deathClip: this.deathClip,
+          deathTimeScale: this.deathTimeScale,
+          time, dt,
+        });
+      } else {
+        const t = clamp(this.deathT / 0.45, 0, 1);
+        this.rig.visual.rotation.x = -1.35 * t;
+        if (this.deathT > 0.55) this.rig.root.position.y = this.pos.y - (this.deathT - 0.55) * 0.9;
+      }
+      if (this.deathT > 3.4) this.rig.root.visible = false;
       this.rig.root.rotation.y = this.yaw;
       return;
     }
 
     this.flash = Math.max(0, this.flash - dt * 3);
+    this.hitTimer = Math.max(0, this.hitTimer - dt);
+    this.recoilTimer = Math.max(0, this.recoilTimer - dt);
     if (this.flash > 0) flashCharacter(this.rig, this.flash);
 
     const dx = player.pos.x - this.pos.x;
@@ -1164,15 +1250,21 @@ class Archer {
     this.moveAmount = clamp(speed / 3, 0, 1);
     if (speed > 0.4) this.walkPhase += dt * (4 + speed * 1.4);
 
-    const aimBlend = this.drawing ? 1 : this.alerted ? 0.35 : 0;
     const drawBlend = this.drawing ? clamp(this.draw / this.drawDuration, 0, 1) : 0;
+    const fwdMove = moveX * Math.sin(this.yaw) + moveZ * Math.cos(this.yaw);
+    const rightMove = moveX * -Math.cos(this.yaw) + moveZ * Math.sin(this.yaw);
 
     animateArcher(this.rig, {
       walkPhase: this.walkPhase,
       move: this.moveAmount,
-      sprint: 0,
-      aim: aimBlend,
-      draw: drawBlend,
+      moveX: rightMove,
+      moveZ: fwdMove,
+      charging: this.drawing,
+      holdTime: this.draw,
+      charge: drawBlend,
+      recoil: this.recoilTimer,
+      hit: this.hitTimer,
+      hitHead: this.hitHead,
       grounded: true,
       time,
       dt,
@@ -1238,6 +1330,7 @@ class Archer {
     audio.enemyShoot(spatialVolume(horiz));
     this.drawing = false;
     this.draw = 0;
+    this.recoilTimer = 0.7;
     this.cooldown = 1.3 + Math.random() * 1.1;
   }
 }
@@ -2500,6 +2593,7 @@ function releaseArrow() {
   player.charging = false;
   player.charge = 0;
   player.cooldown = 0.35;
+  player.recoilTimer = 0.7;
   state.shots++;
   audio.shoot(0.7 + ratio * 0.4);
 
@@ -2517,6 +2611,7 @@ function tryShove() {
   if (player.shoveCooldown > 0) return;
   player.shoveCooldown = SHOVE_COOLDOWN;
   player.shoveTimer = 0.22;
+  player.shoveAnimTimer = 0.55;
   audio.shove();
 
   const fx = Math.sin(camYaw);
@@ -2973,7 +3068,7 @@ function triggerWin() {
 
 function triggerLoss() {
   if (state.endTimer > 0) return;
-  state.endTimer = 1.0;
+  state.endTimer = 1.8;
   state.endKind = 'lost';
   player.controlLocked = true;
   if (player) {
@@ -3379,6 +3474,7 @@ function startGameApp() {
     clearCam: () => {
       debugCam = null;
     },
+    arrowStates: () => arrows.map((a) => ({ owner: a.owner, x: +a.mesh.position.x.toFixed(2), y: +a.mesh.position.y.toFixed(2), z: +a.mesh.position.z.toFixed(2), vx: +a.vel.x.toFixed(1), vy: +a.vel.y.toFixed(1), vz: +a.vel.z.toFixed(1), stuck: a.stuck })),
     aimAtPoint: (x, y, z) => {
       const target = new THREE.Vector3();
       const dir = new THREE.Vector3();
