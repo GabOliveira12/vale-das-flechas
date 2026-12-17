@@ -52,6 +52,8 @@ As telas de menu, pausa, vitória e derrota usam uma **resolução lógica fixa 
 - O logo vem de [`assets/ui/logo.png`](./assets/ui/logo.png), com `<img>` e `image-rendering: pixelated`. O tamanho lógico está em `LOGO` (`src/config.js`): `{ src, largura, altura }`. Para trocar a arte, substitua só o arquivo (ajuste largura/altura se as proporções mudarem).
 - A função `logoMarkup()` em `src/game.js` gera o logo e é usada em todas as telas. Se o arquivo não existir, o título aparece em texto como reserva.
 
+O `#ps1-fx` (topo de tudo, `pointer-events: none`) aplica grão animado em `steps(15)` (~15 fps) e dither Bayer 4×4 por cima da HUD e das telas. O mundo é renderizado numa escala inteira (`max(2, round(altura/270))`) e os tiles do grão usam a mesma escala.
+
 Objetivo: derrotar os **6 arqueiros** espalhados pelo vale. Você tem **5 corações** e vence ao derrubar todos.
 
 ## Arquivos

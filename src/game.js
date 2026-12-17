@@ -46,6 +46,8 @@ const FAINT_DOWN_TIME = 2.0;
 const canvas = document.querySelector('#game-canvas');
 const hudEl = document.querySelector('#hud');
 const overlayEl = document.querySelector('#overlay');
+const ps1FxEl = document.querySelector('#ps1-fx');
+let ps1FxReady = false;
 let uiItems = [];
 let uiIndex = 0;
 const reticleEl = document.querySelector('#reticle');
@@ -1530,6 +1532,61 @@ function updateOverlayScale() {
   overlayEl.style.setProperty('--ui-scale', String(s));
 }
 
+// ---- Pós-processamento 2D da HUD/menus (grão + dither) -------------------
+function initPs1Fx() {
+  if (ps1FxReady || !ps1FxEl) return;
+  const grainEl = ps1FxEl.querySelector('.ps1-grain');
+  const ditherEl = ps1FxEl.querySelector('.ps1-dither');
+  if (!grainEl || !ditherEl) return;
+
+  // Tile de ruído 128x128 gerado por canvas (sem arquivo externo).
+  const grainCanvas = document.createElement('canvas');
+  grainCanvas.width = grainCanvas.height = 128;
+  const gctx = grainCanvas.getContext('2d');
+  const gimg = gctx.createImageData(128, 128);
+  let seed = 0x9e3779b9;
+  for (let i = 0; i < 128 * 128; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const v = seed >>> 24;
+    gimg.data[i * 4] = v;
+    gimg.data[i * 4 + 1] = v;
+    gimg.data[i * 4 + 2] = v;
+    gimg.data[i * 4 + 3] = 255;
+  }
+  gctx.putImageData(gimg, 0, 0);
+
+  // Matsuura/Thrun 4x4 Bayer clássico.
+  const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  const ditherCanvas = document.createElement('canvas');
+  ditherCanvas.width = ditherCanvas.height = 4;
+  const dctx = ditherCanvas.getContext('2d');
+  const dimg = dctx.createImageData(4, 4);
+  for (let i = 0; i < 16; i++) {
+    const v = Math.round(((bayer[i] + 0.5) / 16) * 255);
+    dimg.data[i * 4] = v;
+    dimg.data[i * 4 + 1] = v;
+    dimg.data[i * 4 + 2] = v;
+    dimg.data[i * 4 + 3] = 255;
+  }
+  dctx.putImageData(dimg, 0, 0);
+
+  grainEl.style.backgroundImage = `url(${grainCanvas.toDataURL()})`;
+  ditherEl.style.backgroundImage = `url(${ditherCanvas.toDataURL()})`;
+  ps1FxReady = true;
+}
+
+function setPs1FxScale(scale) {
+  if (!ps1FxEl) return;
+  ps1FxEl.dataset.scale = String(scale);
+  const grainEl = ps1FxEl.querySelector('.ps1-grain');
+  const ditherEl = ps1FxEl.querySelector('.ps1-dither');
+  if (grainEl) grainEl.style.backgroundSize = `${128 * scale}px ${128 * scale}px`;
+  if (ditherEl) ditherEl.style.backgroundSize = `${4 * scale}px ${4 * scale}px`;
+  // 15 passos por segundo (1s / steps(15)): passo de 37 x 53 pixels lógicos.
+  ps1FxEl.style.setProperty('--ps1-grain-dx', `${-37 * scale * 15}px`);
+  ps1FxEl.style.setProperty('--ps1-grain-dy', `${-53 * scale * 15}px`);
+}
+
 function showOverlay(kind) {
   overlayEl.dataset.kind = kind;
   overlayEl.classList.remove('hidden');
@@ -2024,6 +2081,7 @@ function updateChargeBar() {
 
 // ---- Inicialização -------------------------------------------------------
 function init() {
+  initPs1Fx();
   player = new Player();
   ARCHER_SPAWNS.forEach((s, i) => enemies.push(new Archer(s, i)));
   updateHUD();
@@ -2067,11 +2125,13 @@ function onResize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  const rw = Math.max(160, Math.round(w / 2.4));
-  const rh = Math.max(90, Math.round(h / 2.4));
+  const ps1Scale = Math.max(2, Math.round(h / 270));
+  const rw = Math.max(1, Math.round(w / ps1Scale));
+  const rh = Math.max(1, Math.round(h / ps1Scale));
   psTarget.setSize(rw, rh);
   postMaterial.uniforms.uResolution.value.set(rw, rh);
   updateOverlayScale();
+  setPs1FxScale(ps1Scale);
 }
 
 // ---- Inicialização do app -----------------------------------------------

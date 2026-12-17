@@ -1282,3 +1282,40 @@ body {
 
 
 #overlay .sound-label { text-transform: capitalize; }
+
+
+/* ============================================================
+   #ps1-fx — grão + dither por cima da HUD e das telas
+   ============================================================ */
+#ps1-fx {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  overflow: hidden;
+  /* o contêiner é o grupo que se mistura com o que está atrás (canvas + HUD) */
+  mix-blend-mode: overlay;
+}
+#ps1-fx .ps1-grain,
+#ps1-fx .ps1-dither {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-repeat: repeat;
+  background-position: 0 0;
+  image-rendering: pixelated;
+  mix-blend-mode: overlay;
+}
+#ps1-fx .ps1-grain {
+  opacity: 0.20;
+  animation: ps1-grain-steps 1s steps(15, end) infinite;
+}
+#ps1-fx .ps1-dither {
+  opacity: 0.12;
+}
+@keyframes ps1-grain-steps {
+  from { background-position: 0 0; }
+  to {
+    background-position: var(--ps1-grain-dx, -555px) var(--ps1-grain-dy, -795px);
+  }
+}
