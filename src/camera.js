@@ -4,6 +4,7 @@ import { SUN_DIR, clamp, lerp, damp, BASE_FOV, MAX_ZOOM, CAM_SHOULDER, MAX_CHARG
 import { state, enemies, shared, cameraState, hooks } from './state.js';
 import { spawnBurst } from './particles.js';
 import { updateTrail, removeArrow } from './arrows.js';
+import { firstSolidHitInfo } from './collision.js';
 
 // ---- Câmera --------------------------------------------------------------
 export function updateCamera(dt, realDt) {
@@ -30,6 +31,16 @@ export function updateCamera(dt, realDt) {
     desired.x += (Math.random() - 0.5) * cameraState.camShake * 0.5;
     desired.y += (Math.random() - 0.5) * cameraState.camShake * 0.5;
     desired.z += (Math.random() - 0.5) * cameraState.camShake * 0.5;
+  }
+
+  // Ambientes fechados (campanha): puxa a câmera para antes da parede.
+  if (shared.level.cameraCollision) {
+    const hit = firstSolidHitInfo(target, desired, false);
+    if (hit) {
+      const dx = desired.x - target.x, dy = desired.y - target.y, dz = desired.z - target.z;
+      const t = Math.max(0.1, hit.t - 0.04);
+      desired.set(target.x + dx * t, target.y + dy * t, target.z + dz * t);
+    }
   }
 
   shared.camera.position.lerp(desired, 1 - Math.exp(-16 * dt));

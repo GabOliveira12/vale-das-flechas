@@ -26931,8 +26931,8 @@ body {
         addUniform(container, subscript === void 0 ? new SingleUniform(id, activeInfo, addr) : new PureArrayUniform(id, activeInfo, addr));
         break;
       } else {
-        const map = container.map;
-        let next = map[id];
+        const map2 = container.map;
+        let next = map2[id];
         if (next === void 0) {
           next = new StructuredUniform(id);
           addUniform(container, next);
@@ -28136,12 +28136,12 @@ body {
       return properties.has(object);
     }
     function get(object) {
-      let map = properties.get(object);
-      if (map === void 0) {
-        map = {};
-        properties.set(object, map);
+      let map2 = properties.get(object);
+      if (map2 === void 0) {
+        map2 = {};
+        properties.set(object, map2);
       }
-      return map;
+      return map2;
     }
     function remove(object) {
       properties.delete(object);
@@ -31932,11 +31932,11 @@ void main() {
   var _m = /* @__PURE__ */ new Matrix3();
   _m.set(-1, 0, 0, 0, 1, 0, 0, 0, 1);
   function WebGLMaterials(renderer2, properties) {
-    function refreshTransformUniform(map, uniform) {
-      if (map.matrixAutoUpdate === true) {
-        map.updateMatrix();
+    function refreshTransformUniform(map2, uniform) {
+      if (map2.matrixAutoUpdate === true) {
+        map2.updateMatrix();
       }
-      uniform.value.copy(map.matrix);
+      uniform.value.copy(map2.matrix);
     }
     function refreshFogUniforms(uniforms, fog) {
       fog.color.getRGB(uniforms.fogColor.value, getUnlitUniformColorSpace(renderer2));
@@ -34993,8 +34993,8 @@ void main() {
       const A = [bx - px2, 0, bz - pz2];
       const B = [bx + px2, 0, bz + pz2];
       const C = [tipX + px2 * 0.25, h, tipZ + pz2 * 0.25];
-      const D = [tipX - px2 * 0.25, h, tipZ - pz2 * 0.25];
-      positions.push(A, B, C, A, C, D);
+      const D2 = [tipX - px2 * 0.25, h, tipZ - pz2 * 0.25];
+      positions.push(A, B, C, A, C, D2);
       for (let k = 0; k < 6; k++) {
         tmp3.copy(dark).lerp(light, k < 3 ? 0 : 0.85 + (k - 3) * 0.15);
         colors.push(tmp3.r, tmp3.g, tmp3.b);
@@ -42480,6 +42480,14 @@ void main() {
       desired.y += (Math.random() - 0.5) * cameraState.camShake * 0.5;
       desired.z += (Math.random() - 0.5) * cameraState.camShake * 0.5;
     }
+    if (shared.level.cameraCollision) {
+      const hit = firstSolidHitInfo(target, desired, false);
+      if (hit) {
+        const dx = desired.x - target.x, dy = desired.y - target.y, dz = desired.z - target.z;
+        const t = Math.max(0.1, hit.t - 0.04);
+        desired.set(target.x + dx * t, target.y + dy * t, target.z + dz * t);
+      }
+    }
     shared.camera.position.lerp(desired, 1 - Math.exp(-16 * dt));
     shared.camera.lookAt(target);
     const zoomRatio = shared.player.charging && !shared.player.dead && !shared.player.fainted && !gl ? clamp2(shared.player.charge / MAX_CHARGE, 0, 1) : 0;
@@ -44138,6 +44146,25 @@ void main() {
       }
     };
   }
+  function createRectBounds(width, depth) {
+    return {
+      contains(x, z, margin = 0) {
+        return x >= -margin && x <= width + margin && z >= -margin && z <= depth + margin;
+      },
+      clampXZ(pos, margin = 0) {
+        const x0 = -margin, x1 = width + margin;
+        const z0 = -margin, z1 = depth + margin;
+        if (x0 > x1) pos.x = width / 2;
+        else pos.x = Math.max(x0, Math.min(x1, pos.x));
+        if (z0 > z1) pos.z = depth / 2;
+        else pos.z = Math.max(z0, Math.min(z1, pos.z));
+        return pos;
+      },
+      isOutside(x, z, margin = 0) {
+        return x < -margin || x > width + margin || z < -margin || z > depth + margin;
+      }
+    };
+  }
   function createLevelRuntime(spec) {
     return {
       id: "level",
@@ -44294,6 +44321,504 @@ void main() {
     });
   }
 
+  // src/levels/grid.js
+  var VALID_CELLS = /* @__PURE__ */ new Set(["#", " ", "S", "E", "G", "K", "A"]);
+  function cellToWorld(map2, row, col) {
+    const cs = map2.cellSize;
+    return {
+      x: col * cs + cs / 2,
+      z: row * cs + cs / 2,
+      y: map2.floorY
+    };
+  }
+  function buildWallColliders(cells, width, height, cellSize, floorY, ceilingY) {
+    const visited = Array.from({ length: height }, () => new Array(width).fill(false));
+    const colliders = [];
+    for (let r = 0; r < height; r++) {
+      for (let c = 0; c < width; c++) {
+        if (cells[r][c] !== "#" || visited[r][c]) continue;
+        let c1 = c;
+        while (c1 < width && cells[r][c1] === "#" && !visited[r][c1]) c1++;
+        let r1 = r;
+        while (r1 < height) {
+          let ok = true;
+          for (let cc = c; cc < c1; cc++) {
+            if (cells[r1][cc] !== "#" || visited[r1][cc]) {
+              ok = false;
+              break;
+            }
+          }
+          if (!ok) break;
+          r1++;
+        }
+        for (let rr = r; rr < r1; rr++) {
+          for (let cc = c; cc < c1; cc++) visited[rr][cc] = true;
+        }
+        colliders.push({
+          kind: "box",
+          minX: c * cellSize,
+          maxX: c1 * cellSize,
+          minZ: r * cellSize,
+          maxZ: r1 * cellSize,
+          y0: floorY,
+          y1: ceilingY
+        });
+      }
+    }
+    return colliders;
+  }
+  function parseGrid(rows, options = {}) {
+    if (!Array.isArray(rows) || !rows.length) throw new Error("Grade vazia");
+    const cellSize = options.cellSize !== void 0 ? options.cellSize : 1.5;
+    const floorY = options.floorY !== void 0 ? options.floorY : 0;
+    const ceilingY = options.ceilingY !== void 0 ? options.ceilingY : floorY + 4;
+    const height = rows.length;
+    const width = rows[0].length;
+    if (!width) throw new Error("Grade sem colunas");
+    for (let r = 0; r < height; r++) {
+      if (typeof rows[r] !== "string" || rows[r].length !== width) {
+        throw new Error(`Linha ${r} com largura ${rows[r]?.length}; esperado ${width}`);
+      }
+      for (let c = 0; c < width; c++) {
+        if (!VALID_CELLS.has(rows[r][c])) throw new Error(`C\xE9lula inv\xE1lida "${rows[r][c]}" em (${r},${c})`);
+      }
+    }
+    const cells = rows.map((row) => row.split(""));
+    const map2 = {
+      id: options.id || "mapa",
+      name: options.name || options.id || "Mapa",
+      width,
+      height,
+      cellSize,
+      floorY,
+      ceilingY,
+      rows: rows.slice(),
+      cells,
+      spawns: [],
+      exits: [],
+      archers: [],
+      gates: [],
+      locks: [],
+      wallColliders: [],
+      colliders: []
+    };
+    let lockCount = 0;
+    let gateCount = 0;
+    for (let r = 0; r < height; r++) {
+      for (let c = 0; c < width; c++) {
+        const ch = cells[r][c];
+        if (ch === " ") continue;
+        const pos = cellToWorld(map2, r, c);
+        const item = { row: r, col: c, ...pos };
+        if (ch === "S") map2.spawns.push(item);
+        else if (ch === "E") map2.exits.push(item);
+        else if (ch === "A") map2.archers.push(item);
+        else if (ch === "G") {
+          gateCount++;
+          map2.gates.push({ ...item, id: `grade-${gateCount}`, box: {
+            kind: "box",
+            minX: c * cellSize,
+            maxX: (c + 1) * cellSize,
+            minZ: r * cellSize,
+            maxZ: (r + 1) * cellSize,
+            y0: floorY,
+            y1: ceilingY
+          } });
+        } else if (ch === "K") {
+          lockCount++;
+          map2.locks.push({
+            ...item,
+            id: lockCount === 1 ? options.lockId || "cadeado" : `${options.lockId || "cadeado"}-${lockCount}`,
+            locked: true,
+            box: {
+              kind: "box",
+              minX: c * cellSize,
+              maxX: (c + 1) * cellSize,
+              minZ: r * cellSize,
+              maxZ: (r + 1) * cellSize,
+              y0: floorY,
+              y1: ceilingY
+            }
+          });
+        }
+      }
+    }
+    map2.spawn = map2.spawns[0] || null;
+    map2.exit = map2.exits[0] || null;
+    map2.wallColliders = buildWallColliders(cells, width, height, cellSize, floorY, ceilingY);
+    map2.colliders = map2.wallColliders;
+    return map2;
+  }
+
+  // src/levels/maps.js
+  var PORAO_ROWS = [
+    "########################",
+    "########################",
+    "###########EE###########",
+    "##########   ######## ##",
+    "## A ### ##  ###### # ##",
+    "##               A  # ##",
+    "## #     #    ##    # ##",
+    "## #                # ##",
+    "##A#                  ##",
+    "#### A ###     ###### ##",
+    "###                 # ##",
+    "####                # ##",
+    "##              A     ##",
+    "##########   ##   ### ##",
+    "## #####          ### ##",
+    "## #                # ##",
+    "## # A ###    ##    # ##",
+    "## #   #A           # ##",
+    "## ##  ###   ###    # ##",
+    "## ##  ###    # A  ## ##",
+    "##                    ##",
+    "###########S ###########",
+    "########################",
+    "########################"
+  ];
+  var CASA_ROWS = [
+    "########################",
+    "########################",
+    "############E###########",
+    "##G                   ##",
+    "###                   ##",
+    "#### A            A ####",
+    "#####   #  #        ####",
+    "###G#                 ##",
+    "###                   ##",
+    "###        ##   ########",
+    "###  A            A  ###",
+    "###                  G##",
+    "##G     A            ###",
+    "###                  ###",
+    "######      ##  ########",
+    "########        #G######",
+    "#####G##    A   #   A###",
+    "####   #        #    ###",
+    "####A  ##       #  #####",
+    "#######          #######",
+    "#######          #######",
+    "###########K############",
+    "###########S############",
+    "########################"
+  ];
+  var CAMPAIGN_MAPS = {
+    porao: {
+      id: "porao",
+      name: "Por\xE3o",
+      index: 0,
+      floorY: 0,
+      ceilingY: 4.4,
+      cellSize: 1.5,
+      rows: PORAO_ROWS
+    },
+    casa: {
+      id: "casa",
+      name: "Casa",
+      index: 1,
+      floorY: 4.4,
+      ceilingY: 9.8,
+      cellSize: 1.5,
+      lockId: "porta-casa",
+      rows: CASA_ROWS
+    }
+  };
+
+  // src/levels/porao.js
+  var map = parseGrid(CAMPAIGN_MAPS.porao.rows, CAMPAIGN_MAPS.porao);
+  var W = map.width * map.cellSize;
+  var D = map.height * map.cellSize;
+  function makeStoneTexture(base, seed) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const g = c.getContext("2d");
+    const rng = mulberry32(seed);
+    g.imageSmoothingEnabled = false;
+    g.fillStyle = base;
+    g.fillRect(0, 0, 64, 64);
+    for (let i = 0; i < 250; i++) {
+      const s = rng();
+      g.fillStyle = s < 0.5 ? "rgba(0,0,0,0.16)" : "rgba(210,200,230,0.10)";
+      g.fillRect(Math.floor(rng() * 64), Math.floor(rng() * 64), 1 + Math.floor(rng() * 4), 1 + Math.floor(rng() * 3));
+    }
+    for (let y = 0; y < 64; y += 16) {
+      g.fillStyle = "rgba(9,8,14,0.35)";
+      g.fillRect(0, y, 64, 1);
+    }
+    const tex = new CanvasTexture(c);
+    tex.wrapS = tex.wrapT = RepeatWrapping;
+    tex.magFilter = NearestFilter;
+    tex.minFilter = NearestFilter;
+    tex.colorSpace = SRGBColorSpace;
+    return tex;
+  }
+  function makeGlowTexture() {
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const g = c.getContext("2d");
+    const grad = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+    grad.addColorStop(0, "rgba(255,255,230,1)");
+    grad.addColorStop(0.25, "rgba(255,226,120,0.9)");
+    grad.addColorStop(0.65, "rgba(255,180,70,0.28)");
+    grad.addColorStop(1, "rgba(255,150,40,0)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    const tex = new CanvasTexture(c);
+    tex.colorSpace = SRGBColorSpace;
+    return tex;
+  }
+  function createPoraoLevel() {
+    const group = new Group();
+    group.name = "fase-porao";
+    const floorY = map.floorY;
+    const ceilingY = map.ceilingY;
+    const height = ceilingY - floorY;
+    const stoneTex = makeStoneTexture("#3f4057", 662020);
+    stoneTex.repeat.set(10, 10);
+    const floorMat = new MeshStandardMaterial({ color: 7501455, map: stoneTex, roughness: 1, metalness: 0 });
+    const floor = new Mesh(new PlaneGeometry(W, D), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(W / 2, floorY, D / 2);
+    floor.receiveShadow = true;
+    group.add(floor);
+    const ceiling = new Mesh(
+      new PlaneGeometry(W, D),
+      new MeshStandardMaterial({ color: 1119006, roughness: 1, side: DoubleSide })
+    );
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.set(W / 2, ceilingY, D / 2);
+    group.add(ceiling);
+    const wallTex = makeStoneTexture("#505065", 727556);
+    wallTex.repeat.set(2, 2);
+    const wallMat = new MeshStandardMaterial({ color: 7828364, map: wallTex, roughness: 1, metalness: 0 });
+    const unitBox = new BoxGeometry(1, 1, 1);
+    for (const b of map.wallColliders) {
+      const w = b.maxX - b.minX, d = b.maxZ - b.minZ;
+      const mesh = new Mesh(unitBox, wallMat);
+      mesh.scale.set(w, height, d);
+      mesh.position.set((b.minX + b.maxX) / 2, floorY + height / 2, (b.minZ + b.maxZ) / 2);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+    const stairMat = new MeshStandardMaterial({ color: 7104379, roughness: 1 });
+    for (let i = 0; i < 7; i++) {
+      const step = new Mesh(new BoxGeometry(3, 0.16, 0.28), stairMat);
+      step.position.set(18, 0.08 + i * 0.18, 4.5 - i * 0.24);
+      group.add(step);
+    }
+    group.add(new HemisphereLight(3688549, 329225, 0.48));
+    const torch = new PointLight(16751178, 24, 17, 2);
+    torch.position.set(6.2, 2.8, 6);
+    group.add(torch);
+    const torchGlow = new Sprite(new SpriteMaterial({
+      map: makeGlowTexture(),
+      color: 16757354,
+      transparent: true,
+      opacity: 0.75,
+      depthWrite: false,
+      blending: AdditiveBlending
+    }));
+    torchGlow.position.copy(torch.position);
+    torchGlow.scale.set(1.8, 1.8, 1);
+    group.add(torchGlow);
+    const center = { x: 17.25, z: 18.75 };
+    const centerLight = new PointLight(16765802, 5.5, 9, 2);
+    centerLight.position.set(center.x, 1.1, center.z);
+    group.add(centerLight);
+    const centerGlow = new Sprite(new SpriteMaterial({
+      map: makeGlowTexture(),
+      color: 16765802,
+      transparent: true,
+      opacity: 0.8,
+      depthWrite: false,
+      blending: AdditiveBlending
+    }));
+    centerGlow.position.set(center.x, 0.35, center.z);
+    centerGlow.scale.set(1.6, 1.6, 1);
+    group.add(centerGlow);
+    const stairLight = new PointLight(10269663, 7.5, 11, 2);
+    stairLight.position.set(18, 3.2, 4);
+    group.add(stairLight);
+    const guideCells = /* @__PURE__ */ new Set();
+    for (let r = 2; r <= 21; r++) {
+      if (map.cells[r][11] !== "#") guideCells.add(`${r},11`);
+    }
+    for (let c = 2; c <= 20; c++) {
+      if (map.cells[12][c] !== "#") guideCells.add(`12,${c}`);
+    }
+    const guidePositions = [];
+    for (const key of guideCells) {
+      const [r, c] = key.split(",").map(Number);
+      guidePositions.push(c * map.cellSize + map.cellSize / 2, 0.22, r * map.cellSize + map.cellSize / 2);
+    }
+    const guideGeo = new BufferGeometry();
+    guideGeo.setAttribute("position", new Float32BufferAttribute(guidePositions, 3));
+    const guideMat = new PointsMaterial({
+      map: makeGlowTexture(),
+      color: 16765802,
+      size: 0.34,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      alphaTest: 0.02
+    });
+    const guide = new Points(guideGeo, guideMat);
+    guide.frustumCulled = false;
+    group.add(guide);
+    const rng = mulberry32(20903);
+    const dustPositions = [];
+    const dustBase = [];
+    let attempts = 0;
+    while (dustBase.length < 80 && attempts++ < 400) {
+      const r = 2 + Math.floor(rng() * 20), c = 2 + Math.floor(rng() * 20);
+      if (map.cells[r][c] === "#") continue;
+      const x = c * map.cellSize + rng() * map.cellSize;
+      const z = r * map.cellSize + rng() * map.cellSize;
+      const y = 0.25 + rng() * 3.5;
+      dustBase.push({ x, y, z, phase: rng() * Math.PI * 2, speed: 0.18 + rng() * 0.35 });
+      dustPositions.push(x, y, z);
+    }
+    const dustGeo = new BufferGeometry();
+    dustGeo.setAttribute("position", new Float32BufferAttribute(dustPositions, 3));
+    const dustMat = new PointsMaterial({
+      color: 12168604,
+      size: 0.045,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0.33,
+      depthWrite: false
+    });
+    const dust = new Points(dustGeo, dustMat);
+    dust.frustumCulled = false;
+    group.add(dust);
+    const rockMat = new MeshStandardMaterial({ color: 5592428, roughness: 1, flatShading: true });
+    const rockGeo = new DodecahedronGeometry(1, 0);
+    const used = /* @__PURE__ */ new Set();
+    for (const a of map.archers) used.add(`${a.row},${a.col}`);
+    for (const e of map.exits) used.add(`${e.row},${e.col}`);
+    if (map.spawn) used.add(`${map.spawn.row},${map.spawn.col}`);
+    for (const key of guideCells) used.add(key);
+    const candidates = [];
+    for (let r = 3; r < 21; r++) {
+      for (let c = 2; c < 22; c++) {
+        if (map.cells[r][c] === " " && !used.has(`${r},${c}`)) candidates.push([r, c]);
+      }
+    }
+    for (let i = candidates.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+    }
+    for (let i = 0; i < 18 && i < candidates.length; i++) {
+      const [r, c] = candidates[i];
+      const x = c * map.cellSize + 0.25 + rng() * 0.95;
+      const z = r * map.cellSize + 0.25 + rng() * 0.95;
+      const s = 0.09 + rng() * 0.22;
+      const rock = new Mesh(rockGeo, rockMat);
+      rock.position.set(x, 0.04 + s * 0.35, z);
+      rock.scale.set(s * (0.8 + rng() * 0.5), s * 0.55, s * (0.8 + rng() * 0.5));
+      rock.rotation.set(rng() * 0.4, rng() * 3, rng() * 0.4);
+      group.add(rock);
+    }
+    const boneMat = new MeshStandardMaterial({ color: 14143672, roughness: 0.9, flatShading: true });
+    for (let i = 0; i < 5 && i + 18 < candidates.length; i++) {
+      const [r, c] = candidates[18 + i];
+      const x = c * map.cellSize + 0.45 + rng() * 0.6;
+      const z = r * map.cellSize + 0.45 + rng() * 0.6;
+      const bone = new Mesh(new CylinderGeometry(0.025, 0.025, 0.45, 5), boneMat);
+      bone.rotation.z = Math.PI / 2;
+      bone.rotation.y = rng() * Math.PI;
+      bone.position.set(x, 0.07, z);
+      group.add(bone);
+    }
+    const ironMat = new MeshStandardMaterial({ color: 2697013, roughness: 0.6, metalness: 0.5 });
+    for (let i = 0; i < 5; i++) {
+      const bar = new Mesh(new CylinderGeometry(0.03, 0.03, 1.1, 5), ironMat);
+      bar.position.set(13 + i * 0.2, 0.72 + i % 2 * 0.06, 10);
+      bar.rotation.z = i === 2 ? 0.18 : 0.02;
+      group.add(bar);
+    }
+    const chainMat = new LineBasicMaterial({ color: 2367788 });
+    for (const [x, z, len] of [[10.6, 12.2, 2.1], [22.4, 14.6, 2.7], [8, 22.8, 1.8]]) {
+      if (x < 0 || x > W || z < 0 || z > D) continue;
+      const geo = new BufferGeometry().setFromPoints([
+        new Vector3(x, ceilingY, z),
+        new Vector3(x + 0.08, ceilingY - len * 0.5, z + 0.04),
+        new Vector3(x, ceilingY - len, z)
+      ]);
+      group.add(new Line(geo, chainMat));
+    }
+    const exits = map.exits;
+    const exitX = exits.reduce((n, e) => n + e.x, 0) / exits.length;
+    const exitZ = exits.reduce((n, e) => n + e.z, 0) / exits.length;
+    map.archers.forEach((a, i) => {
+      enemies.push(new Archer({
+        x: a.x,
+        y: floorY,
+        z: a.z,
+        yaw: Math.atan2(center.x - a.x, center.z - a.z),
+        level: 0
+      }, i));
+    });
+    return createLevelRuntime({
+      id: "porao",
+      index: 0,
+      name: "Por\xE3o",
+      floorY,
+      ceilingY,
+      spawn: { ...map.spawn, y: floorY, yaw: Math.PI },
+      exit: { x: exitX, y: floorY, z: exitZ, radius: 1.2, kind: "exit" },
+      root: group,
+      atmosphere: { fog: { color: 329485, near: 4, far: 22 } },
+      cameraCollision: true,
+      colliders: map.colliders,
+      surfaces: [],
+      targets: [],
+      bounds: createRectBounds(W, D),
+      groundAt: () => floorY,
+      surfaceAt: () => floorY,
+      terrainAt: () => floorY,
+      waterAt: () => 0,
+      onArrowHit: null,
+      interact: null,
+      update(dt, time) {
+        guideMat.opacity = 0.72 + Math.sin(time * 2.3) * 0.22;
+        centerGlow.material.opacity = 0.66 + Math.sin(time * 2.7) * 0.17;
+        torch.intensity = 24 * (0.84 + Math.sin(time * 5.7) * 0.09 + Math.sin(time * 9.1) * 0.06);
+        torchGlow.material.opacity = 0.66 + Math.sin(time * 5.7) * 0.1;
+        const pos = dustGeo.attributes.position;
+        for (let i = 0; i < dustBase.length; i++) {
+          const d = dustBase[i];
+          pos.setY(i, d.y + Math.sin(time * d.speed + d.phase) * 0.16);
+          pos.setX(i, d.x + Math.sin(time * d.speed * 0.4 + d.phase) * 0.06);
+        }
+        pos.needsUpdate = true;
+      },
+      reset() {
+      },
+      dispose() {
+        group.removeFromParent();
+        const mats = /* @__PURE__ */ new Set();
+        const geos = /* @__PURE__ */ new Set();
+        group.traverse((o) => {
+          if (o.geometry) geos.add(o.geometry);
+          if (o.material) {
+            if (Array.isArray(o.material)) o.material.forEach((m) => mats.add(m));
+            else mats.add(o.material);
+          }
+        });
+        for (const g of geos) g.dispose();
+        for (const m of mats) {
+          if (m.map) m.map.dispose();
+          m.dispose();
+        }
+      }
+    });
+  }
+
   // src/levels/level-manager.js
   function addFade() {
     const el = document.createElement("div");
@@ -44308,6 +44833,13 @@ void main() {
     let current = null;
     let transitionTimer = null;
     let fadeEl = null;
+    const baseFog = shared.scene ? shared.scene.fog : null;
+    function applyAtmosphere(level) {
+      if (!shared.scene) return;
+      const fog = level && level.atmosphere && level.atmosphere.fog;
+      if (fog) shared.scene.fog = new Fog(fog.color, fog.near, fog.far);
+      else shared.scene.fog = baseFog;
+    }
     function fade(opacity, animate = true) {
       if (!fadeEl) fadeEl = addFade();
       fadeEl.style.transition = animate ? "opacity .14s linear" : "none";
@@ -44368,10 +44900,11 @@ void main() {
       state.campaign.completed = false;
       state.campaign.unlocked = {};
       state.campaign.flags = {};
-      const level = createPlaceholderLevel(index);
+      const level = index === 0 ? createPoraoLevel() : createPlaceholderLevel(index);
       shared.scene.add(level.root);
       current = level;
       setActiveLevel(level);
+      applyAtmosphere(level);
       if (valeRoot2) valeRoot2.visible = false;
       const p = shared.player;
       p.controlLocked = false;
@@ -44449,6 +44982,7 @@ void main() {
       clearTransient();
       disposeCurrent();
       setActiveLevel(valeLevel);
+      applyAtmosphere(valeLevel);
       if (valeRoot2) valeRoot2.visible = true;
       if (shared.player) shared.player.reset();
     }

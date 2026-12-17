@@ -31,7 +31,14 @@ const started = await page.evaluate(() => window.__campaign.getState());
 check(started.phase === 0 && started.name === 'Porão', 'o botão Novo jogo deveria carregar o Porão (fase 0)');
 check(started.valeVisible === false, 'o grupo do vale deveria ficar escondido na campanha');
 check(started.mode === 'playing', 'a campanha deveria entrar em state.mode playing');
-check(started.enemies === 0, 'os inimigos do vale deveriam ser removidos ao entrar na campanha');
+check(started.enemies === 8, 'o Porão deveria ter os 8 arqueiros da grade (sem os 21 do vale)');
+const poraoLevel = await page.evaluate(() => {
+  const l = window.__vale.debug.getLevel();
+  return { fog: l.atmosphere?.fog || null, exit: l.exit, cameraCollision: !!l.cameraCollision };
+});
+check(poraoLevel.fog && poraoLevel.fog.near === 4 && poraoLevel.fog.far === 22, 'o Porão deveria aplicar a névoa escura da Etapa 4');
+check(poraoLevel.exit && poraoLevel.exit.y === 0, 'o Porão deveria ter a saída na escada (E)');
+check(poraoLevel.cameraCollision === true, 'o Porão deveria ativar a colisão de câmera interior');
 
 // F3 continua funcionando depois de trocar para um runtime de campanha.
 await page.keyboard.press('F3');
@@ -51,7 +58,7 @@ await page.waitForFunction(() => {
 }, null, { timeout: 5000 });
 const restarted = await page.evaluate(() => ({ ...window.__campaign.getState(), health: window.__vale.getState().health }));
 check(restarted.health === 5, 'reiniciar deveria restaurar a vida');
-check(restarted.enemies === 0 && restarted.arrows === 0 && restarted.particles === 0 && restarted.pickups === 0,
+check(restarted.enemies === 8 && restarted.arrows === 0 && restarted.particles === 0 && restarted.pickups === 0,
   'reiniciar não deveria deixar entidades da tentativa anterior');
 
 // Dispara uma flecha e confirma que o avanço limpa flechas/partículas ao trocar de fase.
@@ -63,7 +70,9 @@ await page.evaluate(() => {
 });
 await page.waitForTimeout(80);
 check(await page.evaluate(() => window.__campaign.getState().arrows > 0), 'o disparo de teste deveria criar uma flecha');
-check(await page.evaluate(() => window.__campaign.advance()), 'advance deveria iniciar a transição enquanto a campanha está ativa');
+// A saída da escada do Porão (E) dispara a transição para a Casa.
+const poraoExit = await page.evaluate(() => window.__vale.debug.getLevel().exit);
+await page.evaluate((ex) => { window.__vale.player.pos.set(ex.x, ex.y, ex.z); }, poraoExit);
 await page.waitForFunction(() => {
   const s = window.__campaign.getState();
   return s.phase === 1 && !s.transitioning && s.id === 'casa';

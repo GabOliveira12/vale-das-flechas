@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 // Gerenciador da campanha: carrega níveis, limpa entidades, troca de fase e
 // devolve o menu sem expor o vale aberto como modo de jogo.
 import {
@@ -8,6 +9,7 @@ import { hideTutorialTip, updateHUD } from '../hud.js';
 import { BASE_FOV, camDistBase } from '../config.js';
 import { setActiveLevel } from './level-runtime.js';
 import { PHASE_DEFS, createPlaceholderLevel } from './placeholders.js';
+import { createPoraoLevel } from './porao.js';
 
 function addFade() {
   const el = document.createElement('div');
@@ -23,6 +25,14 @@ export function createLevelManager({ valeRoot, valeLevel }) {
   let current = null;
   let transitionTimer = null;
   let fadeEl = null;
+  const baseFog = shared.scene ? shared.scene.fog : null;
+
+  function applyAtmosphere(level) {
+    if (!shared.scene) return;
+    const fog = level && level.atmosphere && level.atmosphere.fog;
+    if (fog) shared.scene.fog = new THREE.Fog(fog.color, fog.near, fog.far);
+    else shared.scene.fog = baseFog;
+  }
 
   function fade(opacity, animate = true) {
     if (!fadeEl) fadeEl = addFade();
@@ -89,10 +99,11 @@ export function createLevelManager({ valeRoot, valeLevel }) {
     state.campaign.unlocked = {};
     state.campaign.flags = {};
 
-    const level = createPlaceholderLevel(index);
+    const level = index === 0 ? createPoraoLevel() : createPlaceholderLevel(index);
     shared.scene.add(level.root);
     current = level;
     setActiveLevel(level);
+    applyAtmosphere(level);
 
     if (valeRoot) valeRoot.visible = false;
     const p = shared.player;
@@ -175,6 +186,7 @@ export function createLevelManager({ valeRoot, valeLevel }) {
     clearTransient();
     disposeCurrent();
     setActiveLevel(valeLevel);
+    applyAtmosphere(valeLevel);
     if (valeRoot) valeRoot.visible = true;
     if (shared.player) shared.player.reset();
   }

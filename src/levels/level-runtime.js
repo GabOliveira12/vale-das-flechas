@@ -27,6 +27,26 @@ function makeCircularBounds(radius) {
   };
 }
 
+export function createRectBounds(width, depth) {
+  return {
+    contains(x, z, margin = 0) {
+      return x >= -margin && x <= width + margin && z >= -margin && z <= depth + margin;
+    },
+    clampXZ(pos, margin = 0) {
+      const x0 = -margin, x1 = width + margin;
+      const z0 = -margin, z1 = depth + margin;
+      if (x0 > x1) pos.x = width / 2;
+      else pos.x = Math.max(x0, Math.min(x1, pos.x));
+      if (z0 > z1) pos.z = depth / 2;
+      else pos.z = Math.max(z0, Math.min(z1, pos.z));
+      return pos;
+    },
+    isOutside(x, z, margin = 0) {
+      return x < -margin || x > width + margin || z < -margin || z > depth + margin;
+    },
+  };
+}
+
 export function createLevelRuntime(spec) {
   return {
     id: 'level', index: 0, name: 'Nível',
