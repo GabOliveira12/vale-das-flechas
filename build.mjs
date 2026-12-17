@@ -33,6 +33,34 @@ const fonts = `
   font-display: swap;
   src: url(${fontDataUri('@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2')}) format('woff2-variations');
 }
+@font-face {
+  font-family: 'VT323';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(${fontDataUri('@fontsource/vt323/files/vt323-latin-400-normal.woff2')}) format('woff2');
+}
+@font-face {
+  font-family: 'Silkscreen';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(${fontDataUri('@fontsource/silkscreen/files/silkscreen-latin-400-normal.woff2')}) format('woff2');
+}
+@font-face {
+  font-family: 'Silkscreen';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url(${fontDataUri('@fontsource/silkscreen/files/silkscreen-latin-700-normal.woff2')}) format('woff2');
+}
+@font-face {
+  font-family: 'Press Start 2P';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(${fontDataUri('@fontsource/press-start-2p/files/press-start-2p-latin-400-normal.woff2')}) format('woff2');
+}
 `;
 
 const css = readFileSync(join(src, 'style.css'), 'utf8');

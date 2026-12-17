@@ -1,6 +1,6 @@
 # Vale das Flechas
 
-Um jogo 3D de teste, em terceira pessoa e mundo aberto simples, com visual low-poly estilo PS1, feito para rodar direto no navegador.
+Um jogo 3D de teste, em terceira pessoa e mundo aberto simples, com visual low-poly estilo PS1 e interface em pixel art (fontes VT323, Silkscreen e Press Start 2P, licença OFL), feito para rodar direto no navegador.
 
 ## Como abrir
 

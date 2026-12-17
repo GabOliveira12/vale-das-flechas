@@ -1470,7 +1470,7 @@ function hideOverlay() {
 }
 
 function overlayMarkup(kind) {
-  const sound = `<button class="chip" data-action="sound"><span class="chip-icon">♪</span><span class="sound-label">som ligado</span></button>`;
+  const sound = `<button class="chip" data-action="sound"><span class="chip-icon icon-sound"></span><span class="sound-label">som ligado</span></button>`;
   if (kind === 'menu') {
     return `
       <div class="overlay-scrim"></div>
@@ -1479,7 +1479,7 @@ function overlayMarkup(kind) {
         <h1>Vale das<br><em>Flechas</em></h1>
         <p class="lead">Um pequeno mundo aberto ao entardecer. Seis arqueiros mascarados guardam o vale. Segure o botão direito para armar o arco, solte para atirar e use o botão esquerdo para empurrar os inimigos.</p>
         <div class="actions">
-          <button class="btn-primary" data-action="start">Começar a explorar <span class="arr">→</span></button>
+          <button class="btn-primary" data-action="start">Começar a explorar <span class="arr">&gt;&gt;</span></button>
           ${sound}
         </div>
         <div class="howto">
@@ -1502,7 +1502,7 @@ function overlayMarkup(kind) {
         <h1 class="small">Você parou para<br><em>respirar</em></h1>
         <p class="lead">O vale aguarda. O mouse será capturado de novo ao continuar.</p>
         <div class="actions">
-          <button class="btn-primary" data-action="resume">Continuar <span class="arr">→</span></button>
+          <button class="btn-primary" data-action="resume">Continuar <span class="arr">&gt;&gt;</span></button>
           <button class="btn-secondary" data-action="restart">Reiniciar</button>
         </div>
         ${sound}
@@ -1523,7 +1523,7 @@ function overlayMarkup(kind) {
           <div><span class="stat-num">${acc}%</span><span class="stat-label">precisão</span></div>
         </div>
         <div class="actions">
-          <button class="btn-primary" data-action="restart">Jogar de novo <span class="arr">→</span></button>
+          <button class="btn-primary" data-action="restart">Jogar de novo <span class="arr">&gt;&gt;</span></button>
         </div>
       </div>`;
   }
@@ -1536,7 +1536,7 @@ function overlayMarkup(kind) {
         <h1 class="small">Os arqueiros<br>venceram <em>dessa vez</em></h1>
         <p class="lead">Ainda restam <strong>${remaining}</strong> arqueiro(s). Respire e tente de novo.</p>
         <div class="actions">
-          <button class="btn-primary" data-action="restart">Tentar de novo <span class="arr">→</span></button>
+          <button class="btn-primary" data-action="restart">Tentar de novo <span class="arr">&gt;&gt;</span></button>
         </div>
       </div>`;
   }
