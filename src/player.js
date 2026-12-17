@@ -494,7 +494,7 @@ export class Player {
       this.dead = true;
       this.deathT = 0;
       this.deathClip = Math.random() < 0.5 ? 'standing death forward 01' : 'standing death backward 01';
-      triggerLoss();
+      hooks.triggerLoss();
     }
   }
 

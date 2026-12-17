@@ -70,6 +70,7 @@ hooks.moveOverlayFocus = moveOverlayFocus;
 hooks.activateOverlayFocus = activateOverlayFocus;
 hooks.tryShove = tryShove;
 hooks.triggerWin = triggerWin;
+hooks.triggerLoss = triggerLoss;
 hooks.enemyVisionRange = enemyVisionRange;
 
 const SLOW_MIN = 0.35;

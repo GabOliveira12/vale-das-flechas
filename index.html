@@ -40727,6 +40727,7 @@ void main() {
     activateOverlayFocus: null,
     tryShove: null,
     triggerWin: null,
+    triggerLoss: null,
     drawWorldMap: null,
     drawHudMinimap: null
   };
@@ -43131,7 +43132,7 @@ void main() {
         this.dead = true;
         this.deathT = 0;
         this.deathClip = Math.random() < 0.5 ? "standing death forward 01" : "standing death backward 01";
-        triggerLoss();
+        hooks.triggerLoss();
       }
     }
     dash() {
@@ -43938,6 +43939,7 @@ void main() {
   hooks.activateOverlayFocus = activateOverlayFocus;
   hooks.tryShove = tryShove;
   hooks.triggerWin = triggerWin;
+  hooks.triggerLoss = triggerLoss;
   hooks.enemyVisionRange = enemyVisionRange;
   var SLOW_MIN = 0.35;
   var overlayEl = document.querySelector("#overlay");
@@ -44202,6 +44204,18 @@ void main() {
       player.charging = false;
       player.charge = 0;
     }
+  }
+  function triggerLoss() {
+    if (state.endTimer > 0) return;
+    state.endTimer = 1.8;
+    state.endKind = "lost";
+    player.controlLocked = true;
+    if (player) {
+      player.charging = false;
+      player.charge = 0;
+    }
+    addShake(0.7);
+    vignetteFlash(0.75);
   }
   function concludeEnd() {
     const kind = state.endKind;
