@@ -1,7 +1,6 @@
 // Mapa grande (Tab) e minimapa de papel: trilhas, locais, árvores e inimigos.
 import { PLAY_RADIUS, WATER, LANDMARKS, PATHS, VISION_HALF_ANGLE, clamp } from './config.js';
 import { state, enemies, shared, hooks } from './state.js';
-import { enemyVisionRange } from './enemy.js';
 
 // ---- Mapa do vale (Tab) ---------------------------------------------------
 export function drawWorldMap(ctx, w, h, now) {
@@ -107,7 +106,7 @@ export function drawWorldMap(ctx, w, h, now) {
   for (const e of enemies) {
     if (!e.alive || e.anchored) continue;
     const ex = mapX(e.pos.x), ez = mapZ(e.pos.z);
-    const range = enemyVisionRange(e) * sc;
+    const range = hooks.enemyVisionRange(e) * sc;
     const dirA = Math.atan2(Math.cos(e.yaw), Math.sin(e.yaw));
     ctx.beginPath();
     ctx.moveTo(ex, ez);
@@ -405,7 +404,7 @@ export function drawHudMinimap(ctx, vw, vh, now) {
   for (const e of enemies) {
     if (!e.alive || e.anchored) continue;
     const ex = cx + e.pos.x * MM_SCALE, ez = cy + e.pos.z * MM_SCALE;
-    const range = enemyVisionRange(e) * MM_SCALE;
+    const range = hooks.enemyVisionRange(e) * MM_SCALE;
     const dirA = Math.atan2(Math.cos(e.yaw), Math.sin(e.yaw));
     const a0 = dirA - VISION_HALF_ANGLE, a1 = dirA + VISION_HALF_ANGLE;
     ctx.beginPath();

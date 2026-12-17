@@ -49,7 +49,7 @@ import { hudCanvas, hudCtx, hudTexture, hudState, updateHearts, flashPortrait, s
 import { toggleMap } from './map.js';
 import { initInput, pollGamepad, requestLock, canGrabGlider, ladderAction } from './input.js';
 import { Player } from './player.js';
-import { Archer } from './enemy.js';
+import { Archer, enemyVisionRange } from './enemy.js';
 
 // Ligações usadas por arrows.js sem criar import circular.
 hooks.hitmarker = hitmarker;
@@ -67,6 +67,7 @@ hooks.moveOverlayFocus = moveOverlayFocus;
 hooks.activateOverlayFocus = activateOverlayFocus;
 hooks.tryShove = tryShove;
 hooks.triggerWin = triggerWin;
+hooks.enemyVisionRange = enemyVisionRange;
 
 const SHOVE_RANGE = 2.6;
 const SHOVE_COOLDOWN = 0.6;
