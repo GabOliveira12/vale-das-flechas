@@ -49,7 +49,7 @@ import { hudCanvas, hudCtx, hudTexture, hudState, updateHearts, flashPortrait, s
 import { toggleMap } from './map.js';
 import { initInput, pollGamepad, requestLock, canGrabGlider, ladderAction } from './input.js';
 import { Player, tryShove } from './player.js';
-import { Archer, enemyVisionRange } from './enemy.js';
+import { Archer, enemyVisionRange, updateVisionDebug } from './enemy.js';
 import { renderer, scene, camera, psTarget, postMaterial, renderPS1 } from './render-ps1.js';
 import { supportHeightAt, deckRimAt, activeHelixAt, colliderActiveAtY } from './collision.js';
 import { initPs1Fx, setPs1FxScale } from './ps1-fx.js';
@@ -485,6 +485,7 @@ function loop(now) {
 
 function updateEnemies(dt, time, active) {
   for (const e of enemies) e.update(dt, time, active);
+  updateVisionDebug();
 }
 
 function updateReticle() {

@@ -68,6 +68,7 @@ A HUD de jogo (calendário/relógio, retrato, corações, contador de arqueiros,
 
 - Cada arqueiro enxerga num **cone frontal de 120° e até 15 m**, bloqueado pelos sólidos do cenário (troncos, rochas, paredes, decks, pisos, pontes e degraus) e pelo relevo. Ficar **agachado** (`C`) reduz o alcance de detecção para ~55% e deixa o status **Furtivo**; os cones de visão ficam visíveis no chão enquanto você está furtivo e sempre no mapa (`Tab`).
 - **Flechas não atravessam sólidos**: tanto as do jogador quanto as dos inimigos param em troncos, paredes e plataformas, com o mesmo teste de oclusão usado na visão.
+- **F3** liga/desliga o diagnóstico de visão: cada arqueiro aparece com o motivo (visível, fora do alcance/cone, relevo, ou o colisor que bloqueou com índice, x, z, r, y0 e y1).
 - O mapa mostra trilhas, água, os seis locais numerados, sua posição/orientação, os arqueiros e seus cones. `Tab` abre e fecha; o jogo fica congelado enquanto o mapa está aberto.
 - O **minimapa de papel** no canto inferior direito mostra a mesma região, sua seta, os arqueiros, os seis locais e os **cones de visão com o alcance real** (que encolhem quando você agacha). A borda fica vermelha quando você é visto.
 - Tiro na **cabeça do inimigo** dobra o dano (100 em vez de 50 — mata de um tiro). Flecha inimiga na **cabeça do jogador** tira **2 corações**.

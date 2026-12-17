@@ -54,14 +54,18 @@ export function activeHelixAt(x, z, maxY, ground) {
 // Colisores antigos são objetos do chão; os novos (paredes de casas, postes,
 // troncos) trazem y0/y1. Assim um deck a 30 m não esbarra em uma árvore do
 // térreo, e uma casa suspensa não vira parede invisível lá embaixo.
+export function colliderYRange(c) {
+  if (c.y0 !== undefined && c.y1 !== undefined) return { y0: c.y0, y1: c.y1 };
+  const g = terrainHeight(c.x, c.z);
+  return {
+    y0: c.y0 === undefined ? g - 3 : c.y0,
+    y1: c.y1 === undefined ? g + (c.r > 1.2 ? 18 : 4.8) : c.y1,
+  };
+}
+
 export function colliderActiveAtY(c, y) {
-  if (c.y0 === undefined || c.y1 === undefined) {
-    const g = terrainHeight(c.x, c.z);
-    const lo = c.y0 === undefined ? g - 3 : c.y0;
-    const hi = c.y1 === undefined ? g + (c.r > 1.2 ? 18 : 4.8) : c.y1;
-    return y >= lo && y <= hi;
-  }
-  return y >= c.y0 && y <= c.y1;
+  const r = colliderYRange(c);
+  return y >= r.y0 && y <= r.y1;
 }
 
 // Sólidos do cenário: colisores cilíndricos (troncos, postes, paredes,
@@ -73,11 +77,14 @@ function closestPointParam(ax, az, bx, bz, cx, cz) {
   return ((cx - ax) * dx + (cz - az) * dz) / l2;
 }
 
-export function firstSolidHit(a, b) {
+export function firstSolidHitInfo(a, b, includeSurfaces = true) {
   let bestT = Infinity;
+  let blocker = null;
   const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
   const l2 = dx * dx + dz * dz;
-  for (const c of shared.world.colliders) {
+  const colliders = shared.world.colliders;
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i];
     if (l2 < 1e-9) continue;
     const t = closestPointParam(a.x, a.z, b.x, b.z, c.x, c.z);
     const px = a.x + dx * t, pz = a.z + dz * t;
@@ -94,21 +101,48 @@ export function firstSolidHit(a, b) {
       if (colliderActiveAtY(c, a.y + dy * t2)) tc = t2;
       else continue;
     }
-    if (tc < bestT) bestT = tc;
+    if (tc < bestT) {
+      bestT = tc;
+      const ys = colliderYRange(c);
+      blocker = { kind: 'collider', index: i, x: c.x, z: c.z, r: c.r, y0: ys.y0, y1: ys.y1 };
+    }
   }
+  const surfaces = shared.verticalWorld.surfaces;
   const len = Math.hypot(dx, dy, dz);
   const steps = Math.max(2, Math.ceil(len / 0.18));
-  for (let i = 1; i < steps; i++) {
+  for (let i = 1; includeSurfaces && i < steps; i++) {
     const t = i / steps;
     if (t >= bestT) break;
     const x = a.x + dx * t, y = a.y + dy * t, z = a.z + dz * t;
-    const sy = highestSurfaceAt(shared.verticalWorld.surfaces, x, z, y + 0.26);
-    if (sy > -1e8 && Math.abs(sy - y) < 0.26) { bestT = t; break; }
+    let surfaceHit = null;
+    for (let si = 0; si < surfaces.length; si++) {
+      const sy = surfaceYAt(surfaces[si], x, z, y + 0.26);
+      if (sy === null) continue;
+      if (Math.abs(sy - y) < 0.26) {
+        const s = surfaces[si];
+        surfaceHit = { kind: 'surface', index: si, surfaceKind: s.kind, x: s.x, z: s.z, y: sy };
+        break;
+      }
+    }
+    if (surfaceHit) {
+      bestT = t;
+      blocker = surfaceHit;
+      break;
+    }
   }
-  if (bestT === Infinity) return null;
-  return new THREE.Vector3(a.x + dx * bestT, a.y + dy * bestT, a.z + dz * bestT);
+  if (!blocker) return null;
+  return {
+    point: new THREE.Vector3(a.x + dx * bestT, a.y + dy * bestT, a.z + dz * bestT),
+    t: bestT,
+    blocker,
+  };
+}
+
+export function firstSolidHit(a, b) {
+  const hit = firstSolidHitInfo(a, b);
+  return hit ? hit.point : null;
 }
 
 export function solidBlocksSegment(a, b) {
-  return firstSolidHit(a, b) !== null;
+  return firstSolidHitInfo(a, b) !== null;
 }

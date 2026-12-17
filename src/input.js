@@ -4,6 +4,7 @@ import { state, keys, gamepad, shared, cameraState, inputState, hooks } from './
 import { toggleMap } from './map.js';
 import { releaseArrow } from './arrows.js';
 import { hudState, showToast, showTutorialTip, updateSoundLabels } from './hud.js';
+import { toggleVisionDebug } from './enemy.js';
 
 export function requestLock() {
   try {
@@ -23,6 +24,11 @@ export function setPointerLockFailed() {
 export function onKeyDown(e) {
   inputState.lastInput = 'keyboard';
   shared.audio.init();
+  if (e.code === 'F3') {
+    e.preventDefault();
+    if (!e.repeat) toggleVisionDebug();
+    return;
+  }
   if (e.code === 'Space') e.preventDefault();
   if (e.code === 'Tab') {
     e.preventDefault();

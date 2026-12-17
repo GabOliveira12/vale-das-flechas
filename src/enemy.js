@@ -9,7 +9,7 @@ import { createArcher, animateArcher, setNockedVisible, flashCharacter } from '.
 import { spawnArrow, solveBallistic, spatialVolume, dropArrowPickup } from './arrows.js';
 import { spawnBurst, spawnLeafBurst } from './particles.js';
 import { updateHUD } from './hud.js';
-import { solidBlocksSegment } from './collision.js';
+import { firstSolidHitInfo } from './collision.js';
 
 // ---- Arqueiro inimigo ----------------------------------------------------
 let alertTexture = null;
@@ -88,35 +88,90 @@ export function enemyVisionRange(e) {
   return DETECT_RANGE * (shared.player && shared.player.crouching ? VISION_CROUCH_FACTOR : 1);
 }
 
-function enemyHasLineOfSight(e) {
-  if (!shared.player) return false;
-  const ax = e.pos.x, az = e.pos.z;
-  const dx = shared.player.pos.x - ax, dz = shared.player.pos.z - az;
-  const len = Math.hypot(dx, dz) || 1;
-  // Objetos sólidos do cenário bloqueiam a visão (troncos, paredes, decks,
-  // pisos, pontes e degraus). Isso é o que permite usar cobertura de verdade.
+export function enemyVisionStatus(e) {
+  const p = shared.player;
+  if (!p || p.dead) return { ok: false, reason: 'no-player' };
+  const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z;
+  const dist = Math.hypot(dx, dz);
+  const range = enemyVisionRange(e);
+  if (dist > range) return { ok: false, reason: 'range', dist, range };
+  let dot = 1, cos = Math.cos(VISION_HALF_ANGLE);
+  if (dist > VISION_NEAR) {
+    const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
+    dot = (dx * fx + dz * fz) / (dist || 1);
+    if (dot < cos) return { ok: false, reason: 'cone', dist, range, dot, cos };
+  }
   const eyeY = e.pos.y + 1.6;
-  const targetY = shared.player.pos.y + (shared.player.crouching ? 0.95 : 1.25);
-  const eye = new THREE.Vector3(ax, eyeY, az);
-  const target = new THREE.Vector3(shared.player.pos.x, targetY, shared.player.pos.z);
-  if (solidBlocksSegment(eye, target)) return false;
+  const targetY = p.pos.y + (p.crouching ? 0.95 : 1.25);
+  const eye = new THREE.Vector3(e.pos.x, eyeY, e.pos.z);
+  const target = new THREE.Vector3(p.pos.x, targetY, p.pos.z);
+  // A visão usa só colisores de cobertura (troncos, paredes, rochas). Deixar
+  // decks, pisos e degraus caminháveis bloquearem a visão causava falsos
+  // bloqueios mesmo com o caminho visualmente aberto; eles continuam
+  // bloqueando flechas em firstSolidHit (que inclui superfícies).
+  const hit = firstSolidHitInfo(eye, target, false);
+  if (hit) return { ok: false, reason: 'solid', dist, range, blocker: hit.blocker, hitPoint: hit.point, t: hit.t };
   // O relevo também pode esconder o jogador.
   for (let t = 0.12; t < 0.95; t += 0.1) {
-    if (terrainHeight(ax + dx * t, az + dz * t) + 0.18 > eyeY + (targetY - eyeY) * t) return false;
+    const tx = e.pos.x + dx * t, tz = e.pos.z + dz * t;
+    const th = terrainHeight(tx, tz);
+    if (th + 0.18 > eyeY + (targetY - eyeY) * t) {
+      return { ok: false, reason: 'terrain', dist, range, t, x: tx, z: tz, terrainY: th };
+    }
   }
-  return true;
+  return { ok: true, reason: 'visible', dist, range, dot, cos };
 }
 
 function enemyCanSeePlayer(e) {
-  if (!shared.player || shared.player.dead) return false;
-  const dx = shared.player.pos.x - e.pos.x, dz = shared.player.pos.z - e.pos.z;
-  const dist = Math.hypot(dx, dz);
-  if (dist > enemyVisionRange(e)) return false;
-  if (dist > VISION_NEAR) {
-    const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
-    if ((dx * fx + dz * fz) / (dist || 1) < Math.cos(VISION_HALF_ANGLE)) return false;
+  return enemyVisionStatus(e).ok;
+}
+
+// ---- Debug de visão (F3) --------------------------------------------------
+let visionDebug = false;
+let visionDebugEl = null;
+
+function debugNum(v) {
+  return typeof v === 'number' ? v.toFixed(2) : '—';
+}
+
+export function toggleVisionDebug() {
+  visionDebug = !visionDebug;
+  if (!visionDebugEl) {
+    visionDebugEl = document.createElement('div');
+    visionDebugEl.id = 'vision-debug';
+    visionDebugEl.style.cssText = 'position:fixed;left:8px;top:145px;z-index:10001;max-width:calc(100vw - 16px);max-height:calc(100vh - 165px);overflow:auto;padding:7px 9px;background:rgba(4,4,10,.86);border:1px solid #c7d3fa;color:#e8e2ff;font:11px/1.35 monospace;white-space:pre;pointer-events:none;';
+    document.body.appendChild(visionDebugEl);
   }
-  return enemyHasLineOfSight(e);
+  visionDebugEl.style.display = visionDebug ? 'block' : 'none';
+  updateVisionDebug();
+}
+
+export function updateVisionDebug() {
+  if (!visionDebug || !visionDebugEl) return;
+  const lines = ['VISÃO — F3 (dist/alcance)'];
+  for (let i = 0; i < enemies.length; i++) {
+    const e = enemies[i];
+    if (!e.alive) { lines.push(`#${i} morto`); continue; }
+    const st = enemyVisionStatus(e);
+    if (st.reason === 'no-player') { lines.push(`#${i} sem jogador`); continue; }
+    const label = {
+      visible: 'VISÍVEL', range: 'fora do alcance', cone: 'fora do cone',
+      solid: 'bloqueado por sólido', terrain: 'bloqueado pelo relevo',
+    }[st.reason] || st.reason;
+    let line = `#${i} ${label} dist=${debugNum(st.dist)}/${debugNum(st.range)}`;
+    if (st.reason === 'cone') line += ` dot=${debugNum(st.dot)} cos=${debugNum(st.cos)}`;
+    if (st.reason === 'terrain') line += ` relevo t=${debugNum(st.t)} x=${debugNum(st.x)} z=${debugNum(st.z)} h=${debugNum(st.terrainY)}`;
+    if (st.reason === 'solid') {
+      const b = st.blocker;
+      if (b.kind === 'collider') {
+        line += ` colisor#${b.index} x=${debugNum(b.x)} z=${debugNum(b.z)} r=${debugNum(b.r)} y0=${debugNum(b.y0)} y1=${debugNum(b.y1)}`;
+      } else {
+        line += ` superfície#${b.index}(${b.surfaceKind}) x=${debugNum(b.x)} z=${debugNum(b.z)} y=${debugNum(b.y)}`;
+      }
+    }
+    lines.push(line);
+  }
+  visionDebugEl.textContent = lines.join('\n');
 }
 
 function updateVisionCone(e, active) {
