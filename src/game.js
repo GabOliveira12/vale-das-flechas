@@ -2455,14 +2455,20 @@ function buildMinimapPaper() {
 function drawHudMinimap(ctx, vw, vh, now) {
   if (!player) return;
   if (!mmPaper) mmPaper = buildMinimapPaper();
-  const x0 = Math.round(vw - 8 - MM_SIZE);
-  const y0 = Math.round(vh - 8 - MM_SIZE);
+  // O desenho continua em coordenadas 112x112, mas é reduzido à metade
+  // (56x56 lógicos) no canto inferior direito.
+  const box = MM_SIZE / 2;
+  const x0 = Math.round(vw - 8 - box);
+  const y0 = Math.round(vh - 8 - box);
+  ctx.save();
+  ctx.translate(x0, y0);
+  ctx.scale(box / MM_SIZE, box / MM_SIZE);
   // sombra dura, como um pedaço de papel pousado sobre a tela
   ctx.fillStyle = 'rgba(2, 2, 6, 0.55)';
-  ctx.fillRect(x0 + 2, y0 + 2, MM_SIZE, MM_SIZE);
-  ctx.drawImage(mmPaper, x0, y0);
+  ctx.fillRect(2, 2, MM_SIZE, MM_SIZE);
+  ctx.drawImage(mmPaper, 0, 0);
 
-  const cx = x0 + MM_CX, cy = y0 + MM_CY;
+  const cx = MM_CX, cy = MM_CY;
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, MM_R, 0, Math.PI * 2);
@@ -2544,9 +2550,10 @@ function drawHudMinimap(ctx, vw, vh, now) {
     ctx.globalAlpha = 0.5 + 0.35 * Math.sin(now * 0.012);
     ctx.strokeStyle = '#9c3324';
     ctx.lineWidth = 2;
-    ctx.strokeRect(x0 + 1.5, y0 + 1.5, MM_SIZE - 3, MM_SIZE - 3);
+    ctx.strokeRect(1.5, 1.5, MM_SIZE - 3, MM_SIZE - 3);
     ctx.restore();
   }
+  ctx.restore();
 }
 
 const HUD_ZOOM = 1.5;
