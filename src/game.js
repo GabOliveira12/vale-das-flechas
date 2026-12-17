@@ -6,6 +6,7 @@ import {
   SUN_DIR,
   LANDMARKS,
   ARCHER_SPAWNS,
+  LOGO,
   terrainHeight,
   surfaceHeight,
   playerGroundHeight,
@@ -45,6 +46,8 @@ const FAINT_DOWN_TIME = 2.0;
 const canvas = document.querySelector('#game-canvas');
 const hudEl = document.querySelector('#hud');
 const overlayEl = document.querySelector('#overlay');
+let uiItems = [];
+let uiIndex = 0;
 const reticleEl = document.querySelector('#reticle');
 const heartsEl = document.querySelector('#hearts');
 const enemyCountEl = document.querySelector('#enemy-count');
@@ -1469,13 +1472,74 @@ function setPointerLockFailed() {
   showToast('Captura de mouse indisponível — use Q/E para olhar e WASD para mover.');
 }
 
+function logoMarkup(extraClass = '') {
+  const w = LOGO.largura;
+  const h = LOGO.altura;
+  return `<div class="ui-logo ${extraClass}" style="width:${w}px;height:${h}px">
+    <img src="${LOGO.src}" width="${w}" height="${h}" alt="Vale das Flechas" draggable="false" onerror="this.parentElement.classList.add('is-missing')">
+    <span class="ui-logo-fallback">Vale das<br>Flechas</span>
+  </div>`;
+}
+
+function menuItem(action, label, autofocus = false) {
+  return `<button type="button" class="menu-item" role="menuitem" data-action="${action}"${autofocus ? ' data-autofocus' : ''}>${label}</button>`;
+}
+
+function uiFooterHint() {
+  return '<span class="ui-keys"><b>W</b><b>S</b> escolher <i>·</i> <b>ENTER</b> confirmar</span>';
+}
+
+function applyOverlayFocus() {
+  uiItems.forEach((el, i) => {
+    el.classList.toggle('is-selected', i === uiIndex);
+    el.setAttribute('aria-selected', i === uiIndex ? 'true' : 'false');
+  });
+}
+
+function setupOverlayNav() {
+  uiItems = Array.from(overlayEl.querySelectorAll('.menu-item'));
+  uiIndex = uiItems.findIndex((el) => el.hasAttribute('data-autofocus'));
+  if (uiIndex < 0) uiIndex = 0;
+  uiItems.forEach((el, i) => {
+    el.addEventListener('pointerenter', () => {
+      if (uiIndex !== i) {
+        uiIndex = i;
+        applyOverlayFocus();
+      }
+    });
+  });
+  applyOverlayFocus();
+  overlayEl.querySelectorAll('.ui-logo img').forEach((img) => {
+    if (img.complete && img.naturalWidth === 0) img.parentElement.classList.add('is-missing');
+  });
+}
+
+function moveOverlayFocus(delta) {
+  if (!uiItems.length) return;
+  uiIndex = (uiIndex + delta + uiItems.length) % uiItems.length;
+  applyOverlayFocus();
+}
+
+function activateOverlayFocus() {
+  const el = uiItems[uiIndex];
+  if (el) el.click();
+}
+
+function updateOverlayScale() {
+  const s = Math.max(1, Math.floor(Math.min(window.innerWidth / 427, window.innerHeight / 240)));
+  overlayEl.style.setProperty('--ui-scale', String(s));
+}
+
 function showOverlay(kind) {
+  overlayEl.dataset.kind = kind;
   overlayEl.classList.remove('hidden');
   hudEl.classList.add('hidden');
   if (chargeWrapEl) chargeWrapEl.classList.remove('show');
   hideTutorialTip();
   overlayEl.innerHTML = overlayMarkup(kind);
   updateSoundLabels();
+  setupOverlayNav();
+  updateOverlayScale();
 }
 
 function hideOverlay() {
@@ -1485,78 +1549,111 @@ function hideOverlay() {
 }
 
 function overlayMarkup(kind) {
-  const sound = `<button class="chip" data-action="sound"><span class="chip-icon icon-sound"></span><span class="sound-label">som ligado</span></button>`;
   if (kind === 'menu') {
-    return `
-      <div class="overlay-scrim"></div>
-      <div class="panel panel-menu">
-        <div class="eyebrow"><span class="dot"></span> Protótipo jogável · 5 min</div>
-        <h1>Vale das<br><em>Flechas</em></h1>
-        <p class="lead">Um pequeno mundo aberto ao entardecer. Seis arqueiros mascarados guardam o vale. Segure o botão direito para armar o arco, solte para atirar e use o botão esquerdo para empurrar os inimigos.</p>
-        <div class="actions">
-          <button class="btn-primary" data-action="start">Começar a explorar <span class="arr">&gt;&gt;</span></button>
-          ${sound}
+    return `<div class="overlay-root ui-menu">
+      ${logoMarkup('ui-logo--menu')}
+      <div class="ui-overline">UM CONTO DO ENTARDECER</div>
+      <nav class="menu-list ui-menu-list" role="menu" aria-label="Menu principal">
+        ${menuItem('start', 'Novo jogo', true)}
+        ${menuItem('help', 'Como jogar')}
+        ${menuItem('sound', '<span class="sound-label">som ligado</span>')}
+      </nav>
+      <div class="ui-footer"><span>6 ARQUEIROS · 5 CORAÇÕES</span>${uiFooterHint()}</div>
+    </div>`;
+  }
+  if (kind === 'help') {
+    return `<div class="overlay-root ui-help">
+      ${logoMarkup()}
+      <div class="ui-help-title">COMO JOGAR</div>
+      <div class="bevel ui-help-panel">
+        <div class="ui-help-cols">
+          <div class="ui-help-col">
+            <div class="ui-help-head">TECLADO · MOUSE</div>
+            <p><b>WASD</b> mover · <b>Mouse</b> mirar</p>
+            <p><b>Botão direito</b> segura pra armar</p>
+            <p><b>Soltar direito</b> atira a flecha</p>
+            <p><b>Botão esquerdo</b> empurra</p>
+            <p><b>Shift</b> dash · <b>Espaço</b> pula</p>
+            <p><b>Esc</b> pausa · <b>R</b> reinicia · <b>M</b> som</p>
+          </div>
+          <div class="ui-help-col">
+            <div class="ui-help-head">CONTROLE</div>
+            <p><b>Analógico esq.</b> mover</p>
+            <p><b>Analógico dir.</b> mirar</p>
+            <p><b>R2</b> segura e solta: arma e atira</p>
+            <p><b>L2</b> empurra · <b>A</b> pula</p>
+            <p><b>R1</b> dash · <b>Start</b> pausa</p>
+            <p><b>A / Start</b> confirmam o menu</p>
+          </div>
         </div>
-        <div class="howto">
-          <div class="kbd-row"><span class="kbd">WASD</span> mover</div>
-          <div class="kbd-row"><span class="kbd">Mouse</span> mirar</div>
-          <div class="kbd-row"><span class="kbd">Clique dir.</span> segurar pra armar</div>
-          <div class="kbd-row"><span class="kbd">Soltar dir.</span> atirar</div>
-          <div class="kbd-row"><span class="kbd">Clique esq.</span> empurrar</div>
-          <div class="kbd-row"><span class="kbd">Shift</span> dash · <span class="kbd">Espaço</span> pular</div>
-          <div class="kbd-row"><span class="kbd">Esc</span> pausar · <span class="kbd">R</span> reiniciar</div>
-          <div class="kbd-row"><span class="kbd">Controle</span> R2 atira · A pula · L2 empurra · R1 dash</div>
-        </div>
-        <p class="footnote">Feito para teclado e mouse. Use fones para a trilha ambiente.</p>
-      </div>`;
+        <div class="ui-help-warn">Prender a respiração por 2,5 s faz o arqueiro desmaiar.</div>
+      </div>
+      <nav class="menu-list ui-help-nav" role="menu">
+        ${menuItem('back', 'Voltar', true)}
+      </nav>
+      <div class="ui-footer"><span>VALE DAS FLECHAS</span><span class="ui-keys"><b>ESC</b> voltar</span></div>
+    </div>`;
   }
   if (kind === 'paused') {
-    return `
-      <div class="overlay-scrim"></div>
-      <div class="panel panel-small">
-        <div class="eyebrow"><span class="dot"></span> Vale das Flechas</div>
-        <h1 class="small">Você parou para<br><em>respirar</em></h1>
-        <p class="lead">O vale aguarda. O mouse será capturado de novo ao continuar.</p>
-        <div class="actions">
-          <button class="btn-primary" data-action="resume">Continuar <span class="arr">&gt;&gt;</span></button>
-          <button class="btn-secondary" data-action="restart">Reiniciar</button>
-        </div>
-        ${sound}
-      </div>`;
+    return `<div class="overlay-root ui-pause">
+      ${logoMarkup()}
+      <div class="ui-top-title">PAUSA</div>
+      <div class="bevel ui-panel ui-panel--pause">
+        <div class="ui-panel-head">JOGO PAUSADO</div>
+        <nav class="menu-list" role="menu" aria-label="Jogo pausado">
+          ${menuItem('resume', 'Continuar', true)}
+          ${menuItem('restart', 'Reiniciar')}
+          ${menuItem('title', 'Voltar ao título')}
+          ${menuItem('sound', '<span class="sound-label">som ligado</span>')}
+        </nav>
+      </div>
+      <div class="ui-footer"><span>O VALE ESPERA POR VOCÊ</span>${uiFooterHint()}</div>
+    </div>`;
   }
   if (kind === 'won') {
     const acc = state.shots ? Math.round((state.hits / state.shots) * 100) : 0;
     const mins = Math.floor(state.playTime / 60);
-    const secs = Math.floor(state.playTime % 60).toString().padStart(2, '0');
-    return `
-      <div class="overlay-scrim"></div>
-      <div class="panel panel-small panel-win">
-        <div class="eyebrow"><span class="dot good"></span> Missão cumprida</div>
-        <h1 class="small">O vale voltou<br>a <em>respirar</em></h1>
-        <div class="stats">
-          <div><span class="stat-num">${mins}:${secs}</span><span class="stat-label">tempo</span></div>
-          <div><span class="stat-num">${state.hits}/${state.shots}</span><span class="stat-label">acertos</span></div>
-          <div><span class="stat-num">${acc}%</span><span class="stat-label">precisão</span></div>
-        </div>
-        <div class="actions">
-          <button class="btn-primary" data-action="restart">Jogar de novo <span class="arr">&gt;&gt;</span></button>
-        </div>
-      </div>`;
+    const secs = String(Math.floor(state.playTime % 60)).padStart(2, '0');
+    return `<div class="overlay-root ui-won">
+      ${logoMarkup()}
+      <div class="ui-top-title">MISSÃO CUMPRIDA</div>
+      <h2 class="ui-result-title">O VALE VOLTOU<br>A RESPIRAR</h2>
+      <div class="ui-stats">
+        <div class="bevel ui-stat"><span class="ui-stat-label">TEMPO</span><span class="ui-stat-num">${mins}:${secs}</span></div>
+        <div class="bevel ui-stat"><span class="ui-stat-label">ACERTOS</span><span class="ui-stat-num">${state.hits}/${state.shots}</span></div>
+        <div class="bevel ui-stat"><span class="ui-stat-label">PRECISÃO</span><span class="ui-stat-num">${acc}%</span></div>
+      </div>
+      <nav class="menu-list ui-menu-center ui-menu--result" role="menu">
+        ${menuItem('restart', 'Jogar de novo', true)}
+        ${menuItem('title', 'Voltar ao título')}
+      </nav>
+      <div class="ui-footer"><span>FIM DA JORNADA</span>${uiFooterHint()}</div>
+    </div>`;
   }
   if (kind === 'lost') {
     const remaining = enemies.filter((e) => e.alive).length;
-    return `
-      <div class="overlay-scrim"></div>
-      <div class="panel panel-small panel-lost">
-        <div class="eyebrow"><span class="dot bad"></span> Você caiu</div>
-        <h1 class="small">Os arqueiros<br>venceram <em>dessa vez</em></h1>
-        <p class="lead">Ainda restam <strong>${remaining}</strong> arqueiro(s). Respire e tente de novo.</p>
-        <div class="actions">
-          <button class="btn-primary" data-action="restart">Tentar de novo <span class="arr">&gt;&gt;</span></button>
-        </div>
-      </div>`;
+    return `<div class="overlay-root ui-lost">
+      ${logoMarkup('ui-logo--lost')}
+      <h2 class="ui-death-title">VOCÊ MORREU</h2>
+      <div class="ui-death-sub">OS ARQUEIROS VENCERAM DESSA VEZ</div>
+      <div class="ui-death-remain">${remaining} ARQUEIRO${remaining === 1 ? '' : 'S'} AINDA NO VALE</div>
+      <nav class="menu-list ui-menu-center ui-menu--death" role="menu" aria-label="Você morreu">
+        ${menuItem('restart', 'Tentar de novo', true)}
+        ${menuItem('title', 'Voltar ao título')}
+      </nav>
+      <div class="ui-death-foot"><b>ENTER / A</b> confirmar <i>·</i> <b>W S</b> escolher</div>
+    </div>`;
   }
   return '';
+}
+
+function returnToTitle() {
+  if (document.pointerLockElement) document.exitPointerLock();
+  state.mode = 'menu';
+  state.endTimer = 0;
+  state.endKind = null;
+  player.controlLocked = false;
+  showOverlay('menu');
 }
 
 function startGame() {
@@ -1667,6 +1764,17 @@ function onKeyDown(e) {
   if (e.code === 'Space') e.preventDefault();
   const wasDown = keys.has(e.code);
   keys.add(e.code);
+  if (!overlayEl.classList.contains('hidden') && !e.repeat) {
+    if (e.code === 'ArrowUp' || e.code === 'KeyW') { e.preventDefault(); moveOverlayFocus(-1); return; }
+    if (e.code === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); moveOverlayFocus(1); return; }
+    if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); activateOverlayFocus(); return; }
+    if (e.code === 'Escape') {
+      const back = overlayEl.querySelector('[data-action="back"]');
+      const resume = overlayEl.querySelector('[data-action="resume"]');
+      if (back) { e.preventDefault(); back.click(); return; }
+      if (resume) { e.preventDefault(); resume.click(); return; }
+    }
+  }
   if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && state.mode === 'playing' && !wasDown) {
     player.dash();
   }
@@ -1677,11 +1785,6 @@ function onKeyDown(e) {
   }
   if (e.code === 'KeyR' && state.mode !== 'menu') {
     startGame();
-  }
-  if (e.code === 'Enter' && state.mode !== 'playing') {
-    // Atalho acessível para o botão principal.
-    const btn = overlayEl.querySelector('[data-action="start"],[data-action="resume"],[data-action="restart"]');
-    if (btn) btn.click();
   }
 }
 
@@ -1790,6 +1893,8 @@ function pollGamepad() {
     rt: Math.max(val(7), ax[5] || 0) > 0.35,
     start: dn(9),
     back: dn(8),
+    up: dn(12),
+    down: dn(13),
   };
   const prev = gamepad.prev;
   const edge = (k) => cur[k] && !prev[k];
@@ -1804,10 +1909,11 @@ function pollGamepad() {
     if (edge('start')) pauseGame();
   } else if (state.mode === 'menu' || state.mode === 'paused' || state.mode === 'won' || state.mode === 'lost') {
     gamepad.jumpHeld = false;
+    if (edge('up')) moveOverlayFocus(-1);
+    if (edge('down')) moveOverlayFocus(1);
     if (edge('a') || edge('start')) {
       gamepad.swallowA = cur.a;
-      const btn = overlayEl.querySelector('[data-action="start"],[data-action="resume"],[data-action="restart"]');
-      if (btn) btn.click();
+      activateOverlayFocus();
     }
   } else {
     gamepad.jumpHeld = false;
@@ -1941,6 +2047,9 @@ function init() {
     if (action === 'start') startGame();
     else if (action === 'resume') resumeGame();
     else if (action === 'restart') startGame();
+    else if (action === 'title') returnToTitle();
+    else if (action === 'help') showOverlay('help');
+    else if (action === 'back') showOverlay('menu');
     else if (action === 'sound') {
       audio.toggle();
       updateSoundLabels();
@@ -1962,6 +2071,7 @@ function onResize() {
   const rh = Math.max(90, Math.round(h / 2.4));
   psTarget.setSize(rw, rh);
   postMaterial.uniforms.uResolution.value.set(rw, rh);
+  updateOverlayScale();
 }
 
 // ---- Inicialização do app -----------------------------------------------

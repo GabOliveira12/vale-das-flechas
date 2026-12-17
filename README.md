@@ -43,6 +43,15 @@ Nas telas de menu (Começar, Continuar, Jogar de novo), **A** ou **Start** tamb�
 
 Cuidado com a respiração: segurar o botão direito por **2,5 s** faz o personagem desmaiar e ficar caído por 2 s.
 
+## Telas e logo
+
+As telas de menu, pausa, vitória e derrota usam uma **resolução lógica fixa de 427×240**, ampliada por escala inteira (zoom), com paleta curta e painéis em bisel de 1px.
+
+- Navegação por teclado: **W/S** ou setas para escolher, **Enter/Espaço** para confirmar, **Esc** para voltar/continuar.
+- No controle: direcional para escolher e **A/Start** para confirmar.
+- O logo vem de [`assets/ui/logo.png`](./assets/ui/logo.png), com `<img>` e `image-rendering: pixelated`. O tamanho lógico está em `LOGO` (`src/config.js`): `{ src, largura, altura }`. Para trocar a arte, substitua só o arquivo (ajuste largura/altura se as proporções mudarem).
+- A função `logoMarkup()` em `src/game.js` gera o logo e é usada em todas as telas. Se o arquivo não existir, o título aparece em texto como reserva.
+
 Objetivo: derrotar os **6 arqueiros** espalhados pelo vale. Você tem **5 corações** e vence ao derrubar todos.
 
 ## Arquivos

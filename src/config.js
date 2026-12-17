@@ -5,6 +5,9 @@ export const WORLD_HALF = 95;
 export const WATER = { x: 23, z: 14, radius: 10.8 };
 export const SUN_DIR = new THREE.Vector3(-0.55, 0.31, -0.76).normalize();
 export const MAX_HEALTH = 5;
+
+// Logo provisório das telas de menu (troque só o arquivo para mudar a arte).
+export const LOGO = { src: 'assets/ui/logo.png', largura: 182, altura: 58 };
 export const PLAYER_START = { x: 0, z: 38, yaw: Math.PI };
 
 // As trilhas de pedra também orientam a exploração e aparecem no terreno.
