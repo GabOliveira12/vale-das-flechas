@@ -2614,7 +2614,7 @@ function onResize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  const ps1Scale = Math.max(2, Math.round(h / 270));
+  const ps1Scale = Math.max(2, Math.round(h / 360));
   const rw = Math.max(1, Math.round(w / ps1Scale));
   const rh = Math.max(1, Math.round(h / ps1Scale));
   psTarget.setSize(rw, rh);

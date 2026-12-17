@@ -477,11 +477,11 @@ body {
   mix-blend-mode: overlay;
 }
 #ps1-fx .ps1-grain {
-  opacity: 0.20;
+  opacity: 0.08;
   animation: ps1-grain-steps 1s steps(15, end) infinite;
 }
 #ps1-fx .ps1-dither {
-  opacity: 0.12;
+  opacity: 0.05;
 }
 @keyframes ps1-grain-steps {
   from { background-position: 0 0; }
