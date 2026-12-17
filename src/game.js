@@ -189,6 +189,16 @@ let debugCam = null;
 
 // Input.
 const keys = new Set();
+const gamepad = {
+  connected: false,
+  moveX: 0,
+  moveY: 0,
+  lookX: 0,
+  lookY: 0,
+  jumpHeld: false,
+  swallowA: false,
+  prev: {},
+};
 
 // Entidades.
 const enemies = [];
@@ -525,6 +535,9 @@ class Player {
       if (keys.has('KeyS') || (arrowsMove && keys.has('ArrowDown'))) iz -= 1;
       if (keys.has('KeyD') || (arrowsMove && keys.has('ArrowRight'))) ix += 1;
       if (keys.has('KeyA') || (arrowsMove && keys.has('ArrowLeft'))) ix -= 1;
+      // Analógico esquerdo do controle.
+      ix += gamepad.moveX;
+      iz -= gamepad.moveY;
 
       const move = new THREE.Vector3(cf.x * iz + cr.x * ix, 0, cf.z * iz + cr.z * ix);
       const len = move.length();
@@ -553,7 +566,7 @@ class Player {
       const nowWater = waterDepth(this.pos.x, this.pos.z) > 0.08;
       if (nowWater && !wasWater) audio.splash();
 
-      if (keys.has('Space') && this.grounded) {
+      if ((keys.has('Space') || gamepad.jumpHeld) && this.grounded) {
         this.velY = 7.5;
         this.grounded = false;
         audio.jump();
@@ -1492,6 +1505,7 @@ function overlayMarkup(kind) {
           <div class="kbd-row"><span class="kbd">Clique esq.</span> empurrar</div>
           <div class="kbd-row"><span class="kbd">Shift</span> dash · <span class="kbd">Espaço</span> pular</div>
           <div class="kbd-row"><span class="kbd">Esc</span> pausar · <span class="kbd">R</span> reiniciar</div>
+          <div class="kbd-row"><span class="kbd">Controle</span> R2 atira · A pula · L2 empurra · R1 dash</div>
         </div>
         <p class="footnote">Feito para teclado e mouse. Use fones para a trilha ambiente.</p>
       </div>`;
@@ -1683,26 +1697,32 @@ function onMouseMove(e) {
   }
 }
 
-function onMouseDown(e) {
+function beginCharge() {
   if (state.mode !== 'playing' || state.endTimer > 0 || player.dead || player.fainted) return;
-  if (e.button === 0) tryShove();
-  if (e.button === 2) {
-    player.charging = true;
-    player.charge = 0;
-    audio.draw();
-    if (!state.firstDrawTipShown) {
-      state.firstDrawTipShown = true;
-      showTutorialTip();
-    }
+  if (player.charging) return;
+  player.charging = true;
+  player.charge = 0;
+  audio.draw();
+  if (!state.firstDrawTipShown) {
+    state.firstDrawTipShown = true;
+    showTutorialTip();
   }
 }
 
+function endCharge() {
+  if (player.charging) releaseArrow();
+  player.charging = false;
+  player.charge = 0;
+}
+
+function onMouseDown(e) {
+  if (state.mode !== 'playing' || state.endTimer > 0 || player.dead || player.fainted) return;
+  if (e.button === 0) tryShove();
+  if (e.button === 2) beginCharge();
+}
+
 function onMouseUp(e) {
-  if (e.button === 2) {
-    releaseArrow();
-    player.charging = false;
-    player.charge = 0;
-  }
+  if (e.button === 2) endCharge();
 }
 
 function onContextMenu(e) {
@@ -1716,6 +1736,86 @@ function onPointerLockChange() {
   }
 }
 
+// ---- Controle (Gamepad API) ---------------------------------------------
+function pollGamepad() {
+  let gp = null;
+  try {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const p of pads) {
+      if (p && p.connected) {
+        gp = p;
+        break;
+      }
+    }
+  } catch {
+    /* sem suporte */
+  }
+
+  if (!gp) {
+    if (gamepad.connected) {
+      gamepad.connected = false;
+      gamepad.moveX = 0;
+      gamepad.moveY = 0;
+      gamepad.lookX = 0;
+      gamepad.lookY = 0;
+      gamepad.jumpHeld = false;
+      gamepad.prev = {};
+    }
+    return;
+  }
+
+  if (!gamepad.connected) {
+    gamepad.connected = true;
+    showToast('Controle conectado — R2 atira, A pula, L2 empurra, R1 dash', 3600);
+  }
+
+  const ax = gp.axes || [];
+  const dead = (v) => (Math.abs(v) < 0.18 ? 0 : (v - Math.sign(v) * 0.18) / 0.82);
+  gamepad.moveX = dead(ax[0] || 0);
+  gamepad.moveY = dead(ax[1] || 0);
+  gamepad.lookX = dead(ax[2] || 0);
+  gamepad.lookY = dead(ax[3] || 0);
+
+  const btns = gp.buttons || [];
+  const val = (i) => (btns[i] ? Math.max(btns[i].value || 0, btns[i].pressed ? 1 : 0) : 0);
+  const dn = (i) => !!(btns[i] && btns[i].pressed);
+  const cur = {
+    a: dn(0),
+    b: dn(1),
+    x: dn(2),
+    y: dn(3),
+    lb: dn(4),
+    rb: dn(5),
+    lt: Math.max(val(6), ax[4] || 0) > 0.35,
+    rt: Math.max(val(7), ax[5] || 0) > 0.35,
+    start: dn(9),
+    back: dn(8),
+  };
+  const prev = gamepad.prev;
+  const edge = (k) => cur[k] && !prev[k];
+
+  if (state.mode === 'playing') {
+    if (!cur.a) gamepad.swallowA = false;
+    gamepad.jumpHeld = cur.a && !gamepad.swallowA;
+    if (edge('lt')) tryShove();
+    if (edge('rt')) beginCharge();
+    if (!cur.rt && prev.rt) endCharge();
+    if (edge('rb')) player.dash();
+    if (edge('start')) pauseGame();
+  } else if (state.mode === 'menu' || state.mode === 'paused' || state.mode === 'won' || state.mode === 'lost') {
+    gamepad.jumpHeld = false;
+    if (edge('a') || edge('start')) {
+      gamepad.swallowA = cur.a;
+      const btn = overlayEl.querySelector('[data-action="start"],[data-action="resume"],[data-action="restart"]');
+      if (btn) btn.click();
+    }
+  } else {
+    gamepad.jumpHeld = false;
+  }
+
+  gamepad.prev = cur;
+}
+
 // ---- Loop principal ------------------------------------------------------
 let last = performance.now();
 
@@ -1725,6 +1825,7 @@ function loop(now) {
   last = now;
   const time = now / 1000;
   const dt = realDt * computeTimeScale();
+  pollGamepad();
 
   if (state.mode === 'menu') {
     menuAngle += dt * 0.05;
@@ -1752,6 +1853,13 @@ function loop(now) {
       if (keys.has('ArrowRight')) camYaw -= 2.2 * dt;
       if (keys.has('ArrowUp')) camPitch -= 1.5 * dt;
       if (keys.has('ArrowDown')) camPitch += 1.5 * dt;
+      camPitch = clamp(camPitch, -1.55, 1.55);
+    }
+
+    // Câmera pelo analógico direito do controle.
+    if (gamepad.lookX !== 0 || gamepad.lookY !== 0) {
+      camYaw -= gamepad.lookX * 2.4 * realDt;
+      camPitch += gamepad.lookY * 1.9 * realDt;
       camPitch = clamp(camPitch, -1.55, 1.55);
     }
 
@@ -1874,6 +1982,9 @@ function startGameApp() {
     playerPos: player ? { x: player.pos.x, y: player.pos.y, z: player.pos.z } : null,
     playTime: state.playTime,
     arrows: arrows.length,
+    camYaw,
+    camPitch,
+    pad: gamepad.connected,
   }),
   teleport: (x, z) => {
     player.pos.set(x, playerGroundHeight(x, z), z);

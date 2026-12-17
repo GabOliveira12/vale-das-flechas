@@ -26,6 +26,21 @@ Um jogo 3D de teste, em terceira pessoa e mundo aberto simples, com visual low-p
 | Reiniciar | `R` |
 | Ativar/desativar som | `M` |
 
+### Controle (Gamepad, mapeamento padrão)
+
+| Ação | Botão |
+| --- | --- |
+| Mover | Analógico esquerdo |
+| Olhar / mirar | Analógico direito |
+| Carregar o arco | Segurar **R2** |
+| Atirar flecha | Soltar **R2** |
+| Pular | **A** |
+| Empurrar | **L2** |
+| Dash | **R1** |
+| Pausar / continuar | **Start** |
+
+Nas telas de menu (Começar, Continuar, Jogar de novo), **A** ou **Start** também confirmam.
+
 Cuidado com a respiração: segurar o botão direito por **2,5 s** faz o personagem desmaiar e ficar caído por 2 s.
 
 Objetivo: derrotar os **6 arqueiros** espalhados pelo vale. Você tem **5 corações** e vence ao derrubar todos.
