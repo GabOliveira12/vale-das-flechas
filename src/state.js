@@ -1,3 +1,5 @@
+import { BASE_FOV } from './config.js';
+
 // Estado compartilhado entre os módulos do jogo.
 // Aqui ficam os objetos mutáveis que mais de um módulo precisa enxergar sem
 // precisar importar o game.js (o que criaria dependências circulares).
@@ -50,6 +52,15 @@ export const shared = {
 
 // Callbacks que o game.js conecta depois (evitam o game importar um módulo
 // que, para funcionar, precisaria importar o game de volta).
+export const cameraState = {
+  camYaw: Math.PI,
+  camPitch: 0.28,
+  camDist: 4.3,
+  camShake: 0,
+  currentFov: BASE_FOV,
+  debugCam: null,
+};
+
 export const hooks = {
   hitmarker: null,
   startHeadshotReplay: null,

@@ -23,15 +23,19 @@ import {
   CHARGE_MIN_SPEED,
   CHARGE_MAX_SPEED,
   ARROW_GRAVITY,
+  BASE_FOV,
+  CAM_SHOULDER,
+  camDistBase,
 } from './config.js';
 import { createWorld } from './world.js';
 import { createVerticalWorld, highestSurfaceAt, surfaceYAt } from './vertical.js';
 import { createArcher, animateArcher, setNockedVisible, flashCharacter, setArcherTemplate, setEnemyTemplate } from './character.js';
 import { AudioEngine } from './audio.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { state, enemies, arrows, particles, arrowPickups, keys, gamepad, shared, hooks } from './state.js';
+import { state, enemies, arrows, particles, arrowPickups, keys, gamepad, shared, hooks, cameraState } from './state.js';
 import { spawnBurst, spawnLeafBurst, updateParticles } from './particles.js';
 import { spawnArrow, updateArrows, releaseArrow, removeArrow, updateTrail, raySphere, dropArrowPickup, clearArrowPickups, updateArrowPickups, solveBallistic, spatialVolume } from './arrows.js';
+import { updateCamera, startHeadshotReplay, updateKillCamReplay, updateSunlight, addShake } from './camera.js';
 
 // Ligações usadas por arrows.js sem criar import circular.
 hooks.hitmarker = hitmarker;
@@ -51,8 +55,6 @@ const SHOVE_STRENGTH = 5.5;
 const DASH_SPEED = 6.5;
 const DASH_DURATION = 0.65;
 const DASH_COOLDOWN = 0.95;
-const BASE_FOV = 58;
-const MAX_ZOOM = 0.7;
 const SLOW_MIN = 0.35;
 const FAINT_TIME = 2.5;
 const FAINT_DOWN_TIME = 2.0;
@@ -257,20 +259,10 @@ function colliderActiveAtY(c, y) {
 
 // ---- Estado (definido em state.js) ----------------------------------------
 
-// Câmera (terceira pessoa orbitável).
-let camYaw = Math.PI;
-let camPitch = 0.28;
-const camDistBase = 4.3;
-const CAM_SHOULDER = 1.0;
-let camDist = camDistBase;
-let camShake = 0;
-let currentFov = BASE_FOV;
-let shakeX = 0;
-let shakeY = 0;
+// Câmera: estado e funções em state.js/camera.js.
 let menuAngle = 0;
 let locked = false;
 let pointerLockFailed = false;
-let debugCam = null;
 let killCam = null;
 Object.defineProperty(shared, 'killCam', { get: () => killCam, set: (v) => { killCam = v; }, configurable: true });
 
@@ -442,8 +434,8 @@ class Player {
 
     if (control) {
     this.crouching = keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight') || gamepad.crouchHeld;
-      const cf = new THREE.Vector3(Math.sin(camYaw), 0, Math.cos(camYaw));
-      const cr = new THREE.Vector3(-Math.cos(camYaw), 0, Math.sin(camYaw));
+      const cf = new THREE.Vector3(Math.sin(cameraState.camYaw), 0, Math.cos(cameraState.camYaw));
+      const cr = new THREE.Vector3(-Math.cos(cameraState.camYaw), 0, Math.sin(cameraState.camYaw));
       let ix = 0;
       let iz = 0;
       const arrowsMove = !pointerLockFailed;
@@ -550,7 +542,7 @@ class Player {
 
     // Rotação. Durante o rolamento a orientação segue a direção do impulso.
     if (this.dashTimer > 0) this.yaw = dampAngle(this.yaw, Math.atan2(this.dashVel.x, this.dashVel.y), 20, dt);
-    else this.yaw = dampAngle(this.yaw, camYaw, 14, dt);
+    else this.yaw = dampAngle(this.yaw, cameraState.camYaw, 14, dt);
 
     // Animações.
     if (this.grounded && this.speed > 0.6) {
@@ -640,8 +632,8 @@ class Player {
     this.moveLocalX = 0;
     this.moveLocalZ = 0;
     this.yaw = gd.launchYaw;
-    camYaw = gd.launchYaw;
-    camPitch = clamp(camPitch, 0.03, 0.28);
+    cameraState.camYaw = gd.launchYaw;
+    cameraState.camPitch = clamp(cameraState.camPitch, 0.03, 0.28);
     gd.group.visible = true;
     audio.jump();
   }
@@ -665,9 +657,9 @@ class Player {
     this.invuln = Math.max(0, this.invuln - dt);
     this.flash = Math.max(0, this.flash - dt * 3.2);
     if (this.flash > 0) flashCharacter(this.rig, this.flash);
-    if (keys.has('KeyA')) camYaw += 1.15 * dt;
-    if (keys.has('KeyD')) camYaw -= 1.15 * dt;
-    this.yaw = dampAngle(this.yaw, camYaw, 2.0, dt);
+    if (keys.has('KeyA')) cameraState.camYaw += 1.15 * dt;
+    if (keys.has('KeyD')) cameraState.camYaw -= 1.15 * dt;
+    this.yaw = dampAngle(this.yaw, cameraState.camYaw, 2.0, dt);
 
     let targetSpeed = 8.6;
     if (keys.has('KeyW')) targetSpeed = 11.8;
@@ -690,7 +682,7 @@ class Player {
 
     // inclina o corpo e a asa de leve para o voo parecer planeado
     this.rig.visual.rotation.x = 0.12;
-    this.rig.visual.rotation.z = clamp(angleDelta(this.yaw, camYaw) * -0.55, -0.28, 0.28);
+    this.rig.visual.rotation.z = clamp(angleDelta(this.yaw, cameraState.camYaw) * -0.55, -0.28, 0.28);
 
     const ground = supportHeightAt(this.pos.x, this.pos.z, this.pos.y + 0.25);
     // nos primeiros instantes o impulso tira o jogador da rampa; depois o
@@ -752,8 +744,8 @@ class Player {
       dx = this.moveDir.x;
       dz = this.moveDir.y;
     } else {
-      dx = Math.sin(camYaw);
-      dz = Math.cos(camYaw);
+      dx = Math.sin(cameraState.camYaw);
+      dz = Math.cos(cameraState.camYaw);
     }
     const len = Math.hypot(dx, dz) || 1;
     this.dashVel.set((dx / len) * DASH_SPEED, (dz / len) * DASH_SPEED);
@@ -1393,149 +1385,6 @@ function resolveEnemy(e, prevX, prevZ) {
   }
 }
 
-
-// ---- Câmera --------------------------------------------------------------
-function updateCamera(dt, realDt) {
-  if (debugCam) {
-    camYaw = debugCam.yaw;
-    camPitch = debugCam.pitch;
-    camDist = debugCam.dist;
-  }
-  const gl = player.gliding;
-  const target = new THREE.Vector3(player.pos.x, player.pos.y + (gl ? 2.05 : 1.55), player.pos.z);
-  const right = new THREE.Vector3(-Math.cos(camYaw), 0, Math.sin(camYaw));
-  target.addScaledVector(right, CAM_SHOULDER);
-  const cosP = Math.cos(camPitch);
-  const sinP = Math.sin(camPitch);
-  const dir = new THREE.Vector3(Math.sin(camYaw) * cosP, -sinP, Math.cos(camYaw) * cosP);
-  const desired = target.clone().sub(dir.clone().multiplyScalar(gl ? 6.8 : camDist));
-
-  const ground = supportHeightAt(desired.x, desired.z, desired.y + 3.0) + 0.45;
-  if (desired.y < ground) desired.y = ground;
-  const cr = Math.hypot(desired.x, desired.z);
-  if (cr > PLAY_RADIUS + 8) {
-    desired.x *= (PLAY_RADIUS + 8) / cr;
-    desired.z *= (PLAY_RADIUS + 8) / cr;
-  }
-
-  if (camShake > 0) {
-    camShake = Math.max(0, camShake - dt * 2.4);
-    desired.x += (Math.random() - 0.5) * camShake * 0.5;
-    desired.y += (Math.random() - 0.5) * camShake * 0.5;
-    desired.z += (Math.random() - 0.5) * camShake * 0.5;
-  }
-
-  camera.position.lerp(desired, 1 - Math.exp(-16 * dt));
-  camera.lookAt(target);
-
-  const zoomRatio = player.charging && !player.dead && !player.fainted && !gl ? clamp(player.charge / MAX_CHARGE, 0, 1) : 0;
-  const targetFov = gl ? 66 : lerp(BASE_FOV, BASE_FOV * MAX_ZOOM, zoomRatio);
-  currentFov = damp(currentFov, targetFov, 12, realDt);
-  camera.fov = currentFov;
-  camera.updateProjectionMatrix();
-}
-
-function updateKillCamCamera(realDt, snap = false) {
-  const a = killCam.arrow;
-  const p = a.mesh.position;
-  const v = new THREE.Vector3(0, 0, 1).applyQuaternion(a.mesh.quaternion).normalize();
-  const side = new THREE.Vector3(-v.z, 0, v.x);
-  if (side.lengthSq() < 0.0001) side.set(1, 0, 0);
-  else side.normalize();
-  const desired = new THREE.Vector3(
-    p.x - v.x * 2.8 + side.x * 1.35,
-    p.y + 0.85,
-    p.z - v.z * 2.8 + side.z * 1.35,
-  );
-  const ground = surfaceHeight(desired.x, desired.z) + 0.3;
-  if (desired.y < ground) desired.y = ground;
-  if (snap) camera.position.copy(desired);
-  else camera.position.lerp(desired, 1 - Math.exp(-8 * realDt));
-  camera.lookAt(p.x + v.x * 1.5, p.y + 0.12, p.z + v.z * 1.5);
-  currentFov = snap ? 42 : damp(currentFov, 42, 4, realDt);
-  camera.fov = currentFov;
-  camera.updateProjectionMatrix();
-}
-
-// A câmera de headshot só é iniciada AQUI, depois que a colisão da flecha
-// com a cabeça foi confirmada pelo próprio updateArrows. Antes havia uma
-// previsão que disparava a câmera em tiros que acabavam passando de lado.
-function startHeadshotReplay(a, e, dmg, impact) {
-  const all = (a.path && a.path.length ? a.path.slice() : [a.mesh.position.clone()]);
-  all.push(impact.clone());
-  // Remonta os últimos ~15 m do voo (30 amostras no máximo).
-  let start = all.length - 1;
-  let total = 0;
-  while (start > 0) {
-    total += all[start].distanceTo(all[start - 1]);
-    start--;
-    if (total >= 15 || all.length - start >= 30) break;
-  }
-  const pts = all.slice(start).filter((p, i, arr) => i === 0 || p.distanceToSquared(arr[i - 1]) > 1e-8);
-  if (pts.length < 2) pts.push(impact.clone());
-  let length = 0;
-  for (let i = 1; i < pts.length; i++) length += pts[i].distanceTo(pts[i - 1]);
-  const duration = clamp(length * 0.085, 0.65, 1.25);
-  killCam = {
-    arrow: a, enemy: e, damage: dmg, impact: impact.clone(), pts,
-    t: 0, duration, hold: 0.2, holdT: 0, started: false, camStarted: false,
-  };
-  state.mode = 'killcam';
-  for (const en of enemies) en.visionCone.visible = false;
-  a.trail.history = [];
-  a.trail.line.visible = true;
-}
-
-function updateKillCamReplay(realDt) {
-  const kc = killCam;
-  if (!kc) { state.mode = 'playing'; return; }
-  const a = kc.arrow;
-  const n = kc.pts.length;
-  if (!kc.started) {
-    kc.started = true;
-    a.trail.history = [];
-  }
-  if (kc.t < kc.duration) {
-    kc.t = Math.min(kc.duration, kc.t + realDt);
-    const f = (kc.t / kc.duration) * (n - 1);
-    const i0 = Math.min(n - 2, Math.floor(f));
-    const i1 = i0 + 1;
-    const fr = clamp(f - i0, 0, 1);
-    a.mesh.position.lerpVectors(kc.pts[i0], kc.pts[i1], fr);
-    const dir = new THREE.Vector3().subVectors(kc.pts[i1], kc.pts[i0]);
-    if (dir.lengthSq() > 1e-8) a.mesh.quaternion.setFromUnitVectors(FORWARD, dir.normalize());
-    updateTrail(a);
-    updateKillCamCamera(realDt, !kc.camStarted);
-    kc.camStarted = true;
-  } else {
-    kc.holdT += realDt;
-    updateKillCamCamera(realDt);
-    if (kc.holdT >= kc.hold) finishHeadshotReplay(kc);
-  }
-}
-
-function finishHeadshotReplay(kc) {
-  if (killCam !== kc) return;
-  killCam = null;
-  state.mode = 'playing';
-  const a = kc.arrow, e = kc.enemy;
-  state.hits++;
-  hitmarker();
-  addShake(0.24);
-  spawnBurst(kc.impact, [0xffe07a, 0xfff3c0, 0xff7a4a], 12, { speed: 3.2, gravity: -5 });
-  e.takeDamage(kc.damage, kc.impact, true);
-  removeArrow(a);
-}
-
-function updateSunlight(targetPos) {
-  world.sun.position.copy(targetPos).addScaledVector(SUN_DIR, 70);
-  world.sun.target.position.copy(targetPos);
-  world.sun.target.updateMatrixWorld();
-}
-
-function addShake(v) {
-  camShake = Math.max(camShake, v);
-}
 
 function computeTimeScale() {
   if (player && player.charging && !player.dead && !player.fainted && state.mode === 'playing') {
@@ -2699,8 +2548,8 @@ function tryShove() {
   player.shoveAnimTimer = 0.55;
   audio.shove();
 
-  const fx = Math.sin(camYaw);
-  const fz = Math.cos(camYaw);
+  const fx = Math.sin(cameraState.camYaw);
+  const fz = Math.cos(cameraState.camYaw);
   let hitAny = false;
   for (const e of enemies) {
     if (!e.alive) continue;
@@ -3013,11 +2862,11 @@ function resetGame() {
   state.firstDrawTipShown = false;
   hideTutorialTip();
   world.discovered.clear();
-  camYaw = PLAYER_START.yaw;
-  camPitch = 0.28;
-  camDist = camDistBase;
-  camShake = 0;
-  currentFov = BASE_FOV;
+  cameraState.camYaw = PLAYER_START.yaw;
+  cameraState.camPitch = 0.28;
+  cameraState.camDist = camDistBase;
+  cameraState.camShake = 0;
+  cameraState.currentFov = BASE_FOV;
   camera.fov = BASE_FOV;
   camera.updateProjectionMatrix();
   updateHUD();
@@ -3130,9 +2979,9 @@ function onKeyUp(e) {
 function onMouseMove(e) {
   if (document.pointerLockElement === canvas && state.mode === 'playing') {
     if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) lastInput = 'keyboard';
-    camYaw -= e.movementX * 0.0022;
-    camPitch += e.movementY * 0.0020;
-    camPitch = clamp(camPitch, -1.55, 1.55);
+    cameraState.camYaw -= e.movementX * 0.0022;
+    cameraState.camPitch += e.movementY * 0.0020;
+    cameraState.camPitch = clamp(cameraState.camPitch, -1.55, 1.55);
   }
 }
 
@@ -3352,20 +3201,20 @@ function loop(now) {
 
     // Fallback de olhar por teclado quando não há pointer lock.
     if (pointerLockFailed && state.endTimer <= 0) {
-      if (keys.has('KeyQ')) camYaw += 2.2 * dt;
-      if (keys.has('KeyE')) camYaw -= 2.2 * dt;
-      if (keys.has('ArrowLeft')) camYaw += 2.2 * dt;
-      if (keys.has('ArrowRight')) camYaw -= 2.2 * dt;
-      if (keys.has('ArrowUp')) camPitch -= 1.5 * dt;
-      if (keys.has('ArrowDown')) camPitch += 1.5 * dt;
-      camPitch = clamp(camPitch, -1.55, 1.55);
+      if (keys.has('KeyQ')) cameraState.camYaw += 2.2 * dt;
+      if (keys.has('KeyE')) cameraState.camYaw -= 2.2 * dt;
+      if (keys.has('ArrowLeft')) cameraState.camYaw += 2.2 * dt;
+      if (keys.has('ArrowRight')) cameraState.camYaw -= 2.2 * dt;
+      if (keys.has('ArrowUp')) cameraState.camPitch -= 1.5 * dt;
+      if (keys.has('ArrowDown')) cameraState.camPitch += 1.5 * dt;
+      cameraState.camPitch = clamp(cameraState.camPitch, -1.55, 1.55);
     }
 
     // Câmera pelo analógico direito do controle.
     if (gamepad.lookX !== 0 || gamepad.lookY !== 0) {
-      camYaw -= gamepad.lookX * 2.4 * realDt;
-      camPitch += gamepad.lookY * 1.9 * realDt;
-      camPitch = clamp(camPitch, -1.55, 1.55);
+      cameraState.camYaw -= gamepad.lookX * 2.4 * realDt;
+      cameraState.camPitch += gamepad.lookY * 1.9 * realDt;
+      cameraState.camPitch = clamp(cameraState.camPitch, -1.55, 1.55);
     }
 
     player.update(dt, realDt, time);
@@ -3506,8 +3355,8 @@ function startGameApp() {
     playerPos: player ? { x: player.pos.x, y: player.pos.y, z: player.pos.z } : null,
     playTime: state.playTime,
     arrows: arrows.length,
-    camYaw,
-    camPitch,
+    camYaw: cameraState.camYaw,
+    camPitch: cameraState.camPitch,
     pad: gamepad.connected,
     killCam: !!killCam,
     crouching: !!(player && player.crouching),
@@ -3522,10 +3371,10 @@ function startGameApp() {
   hudDraw: { canvas: hudCanvas, texture: hudTexture, state: hudState },
   debug: {
     setCam: (yaw, pitch, dist) => {
-      debugCam = { yaw, pitch, dist };
+      cameraState.debugCam = { yaw, pitch, dist };
     },
     clearCam: () => {
-      debugCam = null;
+      cameraState.debugCam = null;
     },
     arrowStates: () => arrows.map((a) => ({ owner: a.owner, x: +a.mesh.position.x.toFixed(2), y: +a.mesh.position.y.toFixed(2), z: +a.mesh.position.z.toFixed(2), vx: +a.vel.x.toFixed(1), vy: +a.vel.y.toFixed(1), vz: +a.vel.z.toFixed(1), stuck: a.stuck })),
     aimAtPoint: (x, y, z) => {
@@ -3533,19 +3382,19 @@ function startGameApp() {
       const dir = new THREE.Vector3();
       const camPos = new THREE.Vector3();
       for (let i = 0; i < 10; i++) {
-        const right = new THREE.Vector3(-Math.cos(camYaw), 0, Math.sin(camYaw));
+        const right = new THREE.Vector3(-Math.cos(cameraState.camYaw), 0, Math.sin(cameraState.camYaw));
         target.set(player.pos.x, player.pos.y + 1.55, player.pos.z).addScaledVector(right, CAM_SHOULDER);
-        const cp = Math.cos(camPitch);
-        const sp = Math.sin(camPitch);
-        dir.set(Math.sin(camYaw) * cp, -sp, Math.cos(camYaw) * cp);
-        camPos.copy(target).sub(dir.clone().multiplyScalar(camDist));
+        const cp = Math.cos(cameraState.camPitch);
+        const sp = Math.sin(cameraState.camPitch);
+        dir.set(Math.sin(cameraState.camYaw) * cp, -sp, Math.cos(cameraState.camYaw) * cp);
+        camPos.copy(target).sub(dir.clone().multiplyScalar(cameraState.camDist));
         const dx = x - camPos.x;
         const dy = y - camPos.y;
         const dz = z - camPos.z;
-        camYaw = Math.atan2(dx, dz);
-        camPitch = Math.asin(clamp(-dy / (Math.hypot(dx, dz) || 1), -1, 1));
+        cameraState.camYaw = Math.atan2(dx, dz);
+        cameraState.camPitch = Math.asin(clamp(-dy / (Math.hypot(dx, dz) || 1), -1, 1));
       }
-      debugCam = { yaw: camYaw, pitch: camPitch, dist: camDist };
+      cameraState.debugCam = { yaw: cameraState.camYaw, pitch: cameraState.camPitch, dist: cameraState.camDist };
     },
   },
   audio,

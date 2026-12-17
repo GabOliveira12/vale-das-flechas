@@ -13,6 +13,12 @@ export const CHARGE_MIN_SPEED = 24;
 export const CHARGE_MAX_SPEED = 64;
 export const ARROW_GRAVITY = 8.0;
 
+// Câmera em terceira pessoa.
+export const BASE_FOV = 58;
+export const MAX_ZOOM = 0.7;
+export const CAM_SHOULDER = 1.0;
+export const camDistBase = 4.3;
+
 // Logo provisório das telas de menu (troque só o arquivo para mudar a arte).
 export const LOGO = { src: 'assets/ui/logo.png', largura: 182, altura: 58 };
 export const PLAYER_START = { x: 0, z: 38, yaw: Math.PI };
