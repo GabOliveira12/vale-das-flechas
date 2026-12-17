@@ -17,8 +17,9 @@ import {
   angleDelta,
 } from './config.js';
 import { createWorld } from './world.js';
-import { createArcher, animateArcher, setNockedVisible, flashCharacter } from './character.js';
+import { createArcher, animateArcher, setNockedVisible, flashCharacter, setArcherTemplate } from './character.js';
 import { AudioEngine } from './audio.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 const FORWARD = new THREE.Vector3(0, 0, 1);
 const DETECT_RANGE = 30;
@@ -54,21 +55,106 @@ const hintEl = document.querySelector('#controls-hint');
 const chargeWrapEl = document.querySelector('#charge-wrap');
 const chargeFillEl = document.querySelector('#charge-fill');
 const tipEl = document.querySelector('#tip');
+const weekdayEl = document.querySelector('#hud-weekday');
+const dateEl = document.querySelector('#hud-date');
+const clockEl = document.querySelector('#hud-clock');
+const statusEl = document.querySelector('#hud-status');
+const portraitEl = document.querySelector('#portrait');
+let portraitFlashTimer = null;
 const allSoundLabels = () => document.querySelectorAll('.sound-label');
 let tipTimer = null;
 
 // ---- Renderizador e cena ------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+renderer.setPixelRatio(1);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMappingExposure = 1.15;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.1, 700);
 camera.position.set(0, 16, 42);
+
+// ---- Pós-processamento PS1 (baixa resolução + dither + grão) ------------
+const psTarget = new THREE.WebGLRenderTarget(1, 1, {
+  minFilter: THREE.NearestFilter,
+  magFilter: THREE.NearestFilter,
+  type: THREE.HalfFloatType,
+  depthBuffer: true,
+  stencilBuffer: false,
+});
+const postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+postCamera.position.z = 1;
+const postScene = new THREE.Scene();
+const postMaterial = new THREE.ShaderMaterial({
+  uniforms: {
+    tDiffuse: { value: psTarget.texture },
+    uResolution: { value: new THREE.Vector2(1, 1) },
+    uTime: { value: 0 },
+  },
+  depthTest: false,
+  depthWrite: false,
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = vec4(position.xy, 0.0, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform vec2 uResolution;
+    uniform float uTime;
+    varying vec2 vUv;
+
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+    }
+    float bayer2(vec2 a) {
+      a = floor(a);
+      return fract(a.x / 2.0 + a.y * a.y * 0.75);
+    }
+    float bayer4(vec2 a) {
+      return bayer2(0.5 * a) * 0.25 + bayer2(a);
+    }
+
+    void main() {
+      vec3 col = texture2D(tDiffuse, vUv).rgb;
+      gl_FragColor = vec4(col, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+
+      vec2 pix = floor(vUv * uResolution);
+      // visual PS1: dithering + paleta reduzida
+      float b = bayer4(pix);
+      vec3 c = floor(gl_FragColor.rgb * 24.0 + b) / 24.0;
+
+      // grão de filme animado, preso ao pixel
+      float n = hash(pix + floor(uTime * 20.0) * 31.7) - 0.5;
+      c += n * 0.085;
+
+      // leve vinheta
+      vec2 q = vUv - 0.5;
+      c *= 1.0 - dot(q, q) * 0.42;
+
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+    }
+  `,
+});
+postMaterial.toneMapped = true;
+const postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMaterial);
+postQuad.frustumCulled = false;
+postScene.add(postQuad);
+
+function renderPS1(time) {
+  renderer.setRenderTarget(psTarget);
+  renderer.render(scene, camera);
+  renderer.setRenderTarget(null);
+  postMaterial.uniforms.uTime.value = time;
+  renderer.render(postScene, postCamera);
+}
 
 const world = createWorld(scene);
 const audio = new AudioEngine();
@@ -396,8 +482,9 @@ class Player {
     this.fainted = false;
     this.faintTimer = 0;
     this.rig.root.visible = true;
-    this.rig.visual.rotation.x = 0;
-    this.rig.visual.position.y = 0;
+    this.rig.visual.rotation.set(0, 0, 0);
+    this.rig.visual.position.set(0, 0, 0);
+    this.rig.visual.scale.set(1, 1, 1);
     this.rig.root.position.copy(this.pos);
     this.rig.root.rotation.y = this.yaw;
   }
@@ -564,7 +651,8 @@ class Player {
     audio.hurt();
     addShake(0.5);
     vignetteFlash(0.6);
-    updateHearts();
+    updateHearts(this.health);
+    flashPortrait();
     if (this.health <= 0) {
       this.dead = true;
       this.deathT = 0;
@@ -753,8 +841,9 @@ class Archer {
     this.rig.root.visible = true;
     this.rig.root.position.copy(this.pos);
     this.rig.root.rotation.y = this.yaw;
-    this.rig.visual.rotation.x = 0;
-    this.rig.visual.position.y = 0;
+    this.rig.visual.rotation.set(0, 0, 0);
+    this.rig.visual.position.set(0, 0, 0);
+    this.rig.visual.scale.set(1, 1, 1);
     this.bar.group.visible = false;
     this.aimLine.visible = false;
     this.alertMark.visible = false;
@@ -1119,12 +1208,62 @@ function computeTimeScale() {
 }
 
 // ---- HUD -----------------------------------------------------------------
-function updateHearts() {
+function updateHearts(justLost = -1) {
   let html = '';
   for (let i = 0; i < MAX_HEALTH; i++) {
-    html += `<span class="heart ${i < player.health ? 'full' : 'empty'}"></span>`;
+    let cls = 'heart';
+    if (i < player.health) cls += ' full';
+    else if (i === justLost) cls += ' lost';
+    else cls += ' empty';
+    html += `<span class="${cls}"></span>`;
   }
   heartsEl.innerHTML = html;
+}
+
+function flashPortrait() {
+  if (!portraitEl) return;
+  portraitEl.classList.remove('flash');
+  void portraitEl.offsetWidth;
+  portraitEl.classList.add('flash');
+  clearTimeout(portraitFlashTimer);
+  portraitFlashTimer = setTimeout(() => portraitEl.classList.remove('flash'), 620);
+}
+
+function setHudDate() {
+  const now = new Date();
+  const days = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+  if (weekdayEl) weekdayEl.textContent = days[now.getDay()];
+  if (dateEl) dateEl.textContent = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+let lastClockText = '';
+let lastStatusText = '';
+
+function updateCozyHud() {
+  if (clockEl) {
+    const total = Math.floor(18 * 60 + 40 + state.playTime * 0.25) % 1440;
+    const text = `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+    if (text !== lastClockText) {
+      lastClockText = text;
+      clockEl.textContent = text;
+    }
+  }
+  if (statusEl) {
+    let status = 'Calmo';
+    if (state.mode === 'playing') {
+      if (player.fainted) status = 'Desmaiado';
+      else if (player.dead) status = 'Caído';
+      else if (player.charging) {
+        if (player.holdTime >= FAINT_TIME - 0.7) status = 'Sem ar!';
+        else if (player.charge >= MAX_CHARGE) status = 'Carga máx.';
+        else status = 'Mirando';
+      } else if (player.health <= 2) status = 'Ferido';
+    } else if (state.mode === 'paused') status = 'Pausa';
+    if (status !== lastStatusText) {
+      lastStatusText = status;
+      statusEl.textContent = status;
+    }
+  }
 }
 
 function updateHUD() {
@@ -1632,7 +1771,8 @@ function loop(now) {
   audio.setCombat(anyAlerted);
   world.updateAmbient(dt, time, camera);
   audio.updateAmbient(time, realDt);
-  renderer.render(scene, camera);
+  updateCozyHud();
+  renderPS1(time);
 }
 
 function updateEnemies(dt, time, active) {
@@ -1672,6 +1812,7 @@ function init() {
   ARCHER_SPAWNS.forEach((s, i) => enemies.push(new Archer(s, i)));
   updateHUD();
   updateSoundLabels();
+  setHudDate();
 
   canvas.addEventListener('mousedown', onMouseDown);
   window.addEventListener('mouseup', onMouseUp);
@@ -1707,12 +1848,16 @@ function onResize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  const rw = Math.max(160, Math.round(w / 2.4));
+  const rh = Math.max(90, Math.round(h / 2.4));
+  psTarget.setSize(rw, rh);
+  postMaterial.uniforms.uResolution.value.set(rw, rh);
 }
 
-// ---- Depuração (não aparece na UI) --------------------------------------
-init();
-
-window.__vale = {
+// ---- Inicialização do app -----------------------------------------------
+function startGameApp() {
+  init();
+  window.__vale = {
   startGame,
   resetGame,
   shoot: releaseArrow,
@@ -1761,4 +1906,36 @@ window.__vale = {
   audio,
   player,
   enemies,
-};
+  };
+}
+
+function loadArcherFromEmbedded() {
+  const b64 = window.__ARCHER_GLB_B64 || '';
+  if (!b64 || b64.startsWith('/*')) {
+    startGameApp();
+    return;
+  }
+  try {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const loader = new GLTFLoader();
+    loader.parse(
+      bytes.buffer,
+      '',
+      (gltf) => {
+        setArcherTemplate(gltf);
+        startGameApp();
+      },
+      (err) => {
+        console.warn('GLB do arqueiro não carregou; usando o modelo procedural.', err);
+        startGameApp();
+      },
+    );
+  } catch (err) {
+    console.warn('GLB do arqueiro não carregou; usando o modelo procedural.', err);
+    startGameApp();
+  }
+}
+
+loadArcherFromEmbedded();

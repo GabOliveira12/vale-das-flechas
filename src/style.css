@@ -10,7 +10,7 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #0e1c17;
+  background: #100d22;
   color: #fbf2df;
   font-family: 'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -28,6 +28,7 @@ body {
   height: 100%;
   display: block;
   cursor: crosshair;
+  image-rendering: pixelated;
 }
 
 /* ---------- HUD ---------- */
@@ -46,21 +47,166 @@ body {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  padding: 22px 26px;
+  gap: 14px;
+  padding: 20px 24px;
 }
 
-.hud-brand {
+.hud-left {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.hud-left .chip {
+  pointer-events: auto;
 }
 
 .hud-kicker {
   font-weight: 700;
   font-size: 12px;
   letter-spacing: 0.32em;
-  color: rgba(251, 242, 223, 0.82);
-  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
+  color: rgba(245, 234, 255, 0.86);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.55);
+}
+
+.hud-score {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  background: rgba(25, 22, 48, 0.66);
+  border: 2px solid rgba(206, 192, 255, 0.33);
+  box-shadow: 0 3px 0 rgba(10, 8, 24, 0.35);
+  border-radius: 10px;
+  padding: 6px 13px;
+  backdrop-filter: blur(6px);
+}
+
+.hud-score span {
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(245, 234, 255, 0.78);
+}
+
+.hud-score strong {
+  font-family: 'Fraunces', Georgia, serif;
+  font-size: 22px;
+  line-height: 1;
+  color: #ffd58e;
+}
+
+.hud-score i {
+  font-style: normal;
+  font-size: 13px;
+  color: rgba(245, 234, 255, 0.55);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(25, 22, 48, 0.6);
+  border: 1px solid rgba(223, 211, 255, 0.24);
+  color: #fbf2df;
+  border-radius: 999px;
+  padding: 9px 15px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.chip:hover {
+  border-color: rgba(223, 211, 255, 0.45);
+  background: rgba(25, 22, 48, 0.8);
+}
+
+.chip-mini {
+  padding: 8px 13px;
+}
+
+.chip-icon {
+  color: #f7c795;
+}
+
+.sound-label.off {
+  color: rgba(251, 242, 223, 0.55);
+}
+
+/* ---------- HUD cozy (canto superior direito) ---------- */
+.cozy-hud {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.cozy-card {
+  width: 178px;
+  padding: 10px 12px 9px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #d7dff6 0%, #b3c0e8 55%, #9daad8 100%);
+  border: 3px solid #262a4d;
+  box-shadow: 0 4px 0 rgba(14, 12, 34, 0.55), inset 0 0 0 2px rgba(255, 255, 255, 0.35);
+  color: #272847;
+}
+
+.cozy-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cozy-day {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1;
+}
+
+.cozy-day span {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.cozy-day b {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #2e3055;
+}
+
+.cozy-clock {
+  font-family: 'Fraunces', Georgia, serif;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: #1f2244;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.cozy-weather {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 5px;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-weight: 700;
+  color: #464b77;
+}
+
+.cozy-sun {
+  color: #e79a36;
+  font-size: 14px;
+  line-height: 1;
+  text-shadow: 0 0 8px rgba(255, 176, 64, 0.5);
 }
 
 .hearts {
@@ -83,77 +229,103 @@ body {
   filter: drop-shadow(0 0 6px rgba(255, 90, 77, 0.55));
 }
 
-.hud-quest {
-  position: absolute;
-  left: 50%;
-  top: 20px;
-  transform: translateX(-50%);
+.cozy-hearts {
+  margin-top: 8px;
+  gap: 5px;
+}
+
+.cozy-hearts .heart {
+  width: 19px;
+  height: 17px;
+  background: rgba(68, 54, 96, 0.15);
+}
+
+.cozy-hearts .heart.full {
+  background: #ff4e66;
+  filter: drop-shadow(0 0 4px rgba(255, 78, 102, 0.45));
+}
+
+.cozy-hearts .heart.lost {
+  background: #ff4e66;
+  animation: heartLost 0.55s ease-out forwards;
+}
+
+@keyframes heartLost {
+  0% { transform: scale(1.35) rotate(-8deg); opacity: 1; }
+  40% { transform: scale(1.1) rotate(4deg); opacity: 1; }
+  100% { transform: scale(0.4) translateY(7px); opacity: 0; }
+}
+
+.cozy-avatar {
   display: flex;
-  align-items: baseline;
-  gap: 7px;
-  background: rgba(14, 26, 22, 0.55);
-  border: 1px solid rgba(251, 242, 223, 0.14);
-  border-radius: 999px;
-  padding: 9px 18px;
-  backdrop-filter: blur(6px);
-}
-
-.hud-quest span {
-  font-size: 11px;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: rgba(251, 242, 223, 0.75);
-}
-
-.hud-quest strong {
-  font-family: 'Fraunces', Georgia, serif;
-  font-size: 22px;
-  line-height: 1;
-  color: #f7c795;
-}
-
-.hud-quest i {
-  font-style: normal;
-  font-size: 13px;
-  color: rgba(251, 242, 223, 0.55);
-}
-
-.hud-right {
-  pointer-events: auto;
-}
-
-.chip {
-  display: inline-flex;
+  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  background: rgba(14, 26, 22, 0.55);
-  border: 1px solid rgba(251, 242, 223, 0.18);
-  color: #fbf2df;
-  border-radius: 999px;
-  padding: 9px 15px;
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  backdrop-filter: blur(6px);
-  transition: border-color 0.2s ease, background 0.2s ease;
+  gap: 7px;
 }
 
-.chip:hover {
-  border-color: rgba(251, 242, 223, 0.4);
-  background: rgba(14, 26, 22, 0.75);
+.cozy-portrait {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  border: 4px solid #f0d8c2;
+  overflow: hidden;
+  background: #282442;
+  box-shadow: 0 0 0 3px #262a4d, 0 5px 0 rgba(14, 12, 34, 0.55);
 }
 
-.chip-mini {
-  padding: 8px 13px;
+.cozy-portrait img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  image-rendering: pixelated;
 }
 
-.chip-icon {
-  color: #f7c795;
+#portrait-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 35%, rgba(255, 90, 90, 0.95), rgba(255, 0, 0, 0.55));
+  opacity: 0;
+  pointer-events: none;
+  mix-blend-mode: screen;
 }
 
-.sound-label.off {
-  color: rgba(251, 242, 223, 0.55);
+.cozy-portrait.flash {
+  animation: portraitShake 0.42s ease;
+}
+
+.cozy-portrait.flash #portrait-flash {
+  animation: portraitFlash 0.55s ease-out;
+}
+
+@keyframes portraitFlash {
+  0% { opacity: 0.95; }
+  35% { opacity: 0.65; }
+  100% { opacity: 0; }
+}
+
+@keyframes portraitShake {
+  0% { transform: translate(0, 0); }
+  20% { transform: translate(-4px, 2px) rotate(-2deg); }
+  40% { transform: translate(4px, -2px) rotate(2deg); }
+  60% { transform: translate(-3px, 1px); }
+  80% { transform: translate(2px, -1px); }
+  100% { transform: translate(0, 0); }
+}
+
+.cozy-status {
+  min-width: 74px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #1f2240;
+  background: #c8d5f3;
+  border: 2px solid #262a4d;
+  border-radius: 8px;
+  padding: 3px 10px;
+  box-shadow: 0 3px 0 rgba(14, 12, 34, 0.45);
 }
 
 /* ---------- Mira ---------- */
@@ -378,7 +550,7 @@ body {
 .overlay-scrim {
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, rgba(9, 20, 16, 0.96) 0%, rgba(9, 20, 16, 0.88) 34%, rgba(9, 20, 16, 0.42) 68%, rgba(9, 20, 16, 0.08) 100%);
+  background: linear-gradient(90deg, rgba(16, 12, 35, 0.96) 0%, rgba(16, 12, 35, 0.88) 34%, rgba(16, 12, 35, 0.42) 68%, rgba(16, 12, 35, 0.08) 100%);
 }
 
 .panel {
@@ -562,7 +734,7 @@ body {
   }
 
   .overlay-scrim {
-    background: rgba(9, 20, 16, 0.78);
+    background: rgba(16, 12, 35, 0.8);
   }
 
   .panel {
@@ -574,12 +746,17 @@ body {
     grid-template-columns: 1fr;
   }
 
-  .hud-quest {
-    top: 14px;
-    padding: 7px 13px;
-  }
-
-  .hud-quest strong { font-size: 18px; }
-  .hud-top { padding: 16px 18px; }
+  .hud-top { padding: 14px; gap: 8px; }
+  .cozy-hud { gap: 6px; }
+  .cozy-card { width: 150px; padding: 8px 10px 8px; }
+  .cozy-portrait { width: 78px; height: 78px; }
+  .cozy-clock { font-size: 20px; }
+  .hud-score { padding: 5px 10px; }
+  .hud-score strong { font-size: 18px; }
   #controls-hint { display: none; }
+}
+
+@media (max-width: 1180px) {
+  #tip { top: 160px; max-width: 74vw; }
+  #toast { top: 238px; }
 }

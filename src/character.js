@@ -1,6 +1,32 @@
 import * as THREE from 'three';
 import { clamp, lerp } from './config.js';
 
+let archerTemplate = null;
+
+export function setArcherTemplate(template) {
+  archerTemplate = template;
+}
+
+
+// Curvas de balanço vertical (pelve) amostradas do pacote character-motions.glb.
+const MOTION_BOB = {
+  idle: [0.0043, 0.0036, 0.002, 0.0, -0.002, -0.0036, -0.0041, -0.0037, -0.0021, -0.0001, 0.002, 0.0035, 0.0042, 0.0039, 0.0023, 0.0003, -0.0017, -0.0033, -0.0041, -0.0038, -0.0025, -0.0005, 0.0017, 0.0033],
+  walk: [-0.0209, -0.0259, -0.0236, -0.015, -0.0027, 0.0101, 0.0208, 0.0258, 0.0235, 0.0149, 0.0026, -0.0102, -0.0208, -0.0259, -0.0236, -0.015, -0.0027, 0.0101, 0.0208, 0.0258, 0.0235, 0.0149, 0.0026, -0.0102],
+  jog: [-0.0153, -0.0801, -0.1287, -0.1299, -0.0787, -0.0096, 0.0519, 0.0903, 0.1005, 0.092, 0.0713, 0.0363, -0.0154, -0.0803, -0.1289, -0.13, -0.0787, -0.0096, 0.0519, 0.0903, 0.1005, 0.0921, 0.0714, 0.0364],
+  sprint: [-0.0049, -0.0442, -0.0688, -0.0719, -0.0545, -0.0205, 0.0282, 0.0555, 0.0596, 0.0545, 0.0434, 0.0243, -0.005, -0.0444, -0.0689, -0.072, -0.0545, -0.0205, 0.0281, 0.0553, 0.0594, 0.0544, 0.0434, 0.0244],
+};
+
+function sampleCurve(arr, t) {
+  const n = arr.length;
+  const x = (((t % 1) + 1) % 1) * n;
+  const i = Math.floor(x);
+  const f = x - i;
+  return arr[i % n] + (arr[(i + 1) % n] - arr[i % n]) * f;
+}
+
+const FLASH_COLOR = new THREE.Color(0.8, 0.38, 0.2);
+const BLACK = new THREE.Color(0, 0, 0);
+
 // Cores (hex). Os materiais são instanciados por personagem para permitir "flash" de dano.
 export const PLAYER_PALETTE = {
   tunic: 0x2e7057,
@@ -209,6 +235,7 @@ function buildMaterials(palette) {
 }
 
 export function createArcher({ enemy = false } = {}) {
+  if (archerTemplate) return createGlbRig(archerTemplate, enemy);
   const palette = enemy ? ENEMY_PALETTE : PLAYER_PALETTE;
   const m = buildMaterials(palette);
 
@@ -358,6 +385,7 @@ export function createArcher({ enemy = false } = {}) {
 
   root.userData.visual = visual;
   return {
+    kind: 'procedural',
     root,
     visual,
     torso,
@@ -409,6 +437,10 @@ function buildArm(m, x, y) {
 const V_IDLE = { left: new THREE.Vector3(-0.55, 1.06, 0.24), right: new THREE.Vector3(-0.44, 1.52, 0.66) };
 
 export function animateArcher(rig, p) {
+  if (rig.kind === 'glb') {
+    animateGlbArcher(rig, p);
+    return;
+  }
   const move = clamp(p.move || 0, 0, 1);
   const sprint = clamp(p.sprint || 0, 0, 1);
   const aim = clamp(p.aim || 0, 0, 1);
@@ -478,15 +510,109 @@ export function animateArcher(rig, p) {
   rig.head.rotation.y = Math.sin(ph) * 0.04 * move * (1 - aim) - aim * 0.04;
 }
 
+function createGlbRig(template, enemy) {
+  const root = new THREE.Group();
+  const visual = new THREE.Group();
+  root.add(visual);
+
+  const model = template.scene.clone(true);
+  visual.add(model);
+
+  const materials = [];
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.receiveShadow = true;
+    const list = Array.isArray(o.material) ? o.material : [o.material];
+    const cloned = list.map((src) => {
+      const m = src.clone();
+      if (m.map) {
+        m.map.magFilter = THREE.NearestFilter;
+        m.map.minFilter = THREE.NearestFilter;
+        m.map.generateMipmaps = false;
+        m.map.needsUpdate = true;
+      }
+      m.flatShading = true;
+      m.roughness = 0.92;
+      m.metalness = 0.0;
+      if (enemy) {
+        m.color.multiply(new THREE.Color(0.62, 0.4, 0.52));
+        m.emissive = new THREE.Color(0x260912);
+        m.emissiveIntensity = 0.45;
+      }
+      m.userData.baseEmissive = m.emissive.clone();
+      m.needsUpdate = true;
+      materials.push(m);
+      return m;
+    });
+    o.material = cloned.length === 1 ? cloned[0] : cloned;
+  });
+
+  // Ponto aproximado de onde a flecha sai (mão do arco).
+  const bow = new THREE.Object3D();
+  bow.position.set(-0.5, 1.05, 0.3);
+  root.add(bow);
+
+  return {
+    kind: 'glb',
+    root,
+    visual,
+    bow,
+    materials,
+    isEnemy: enemy,
+    nocked: null,
+  };
+}
+
+function animateGlbArcher(rig, p) {
+  const time = p.time || 0;
+  const move = clamp(p.move || 0, 0, 1.25);
+  const aim = clamp(p.aim || 0, 0, 1);
+  const shove = clamp(p.shove || 0, 0, 1);
+  const sprint = clamp(p.sprint || 0, 0, 1);
+  const ph = p.walkPhase || 0;
+
+  const u = (((ph / (Math.PI * 2)) % 1) + 1) % 1;
+  let clip = 'idle';
+  let phaseU = (time * 0.4) % 1;
+  if (sprint > 0.5) {
+    clip = 'sprint';
+    phaseU = u;
+  } else if (move > 0.75) {
+    clip = 'jog';
+    phaseU = u;
+  } else if (move > 0.1) {
+    clip = 'walk';
+    phaseU = u;
+  }
+  const curveBob = sampleCurve(MOTION_BOB[clip], phaseU) * 1.15;
+  const bob = curveBob + Math.abs(Math.sin(ph)) * 0.025 * move;
+  const breathe = Math.sin(time * 1.8) * 0.008 * (1 - Math.min(1, move));
+  rig.visual.position.set(
+    Math.sin(ph) * 0.02 * move,
+    bob + breathe - shove * 0.04,
+    shove * 0.24,
+  );
+  rig.visual.rotation.x = move * 0.045 + sprint * 0.14 + aim * 0.06 + shove * 0.2;
+  rig.visual.rotation.z = Math.sin(ph) * 0.05 * move + Math.sin(time * 1.1) * 0.007;
+  rig.visual.rotation.y = Math.sin(ph) * 0.035 * move;
+  rig.visual.scale.set(1 + shove * 0.03, 1 - shove * 0.05, 1);
+  if (p.grounded === false) rig.visual.rotation.x = -0.08;
+}
+
 export function setNockedVisible(rig, visible) {
+  if (rig.kind === 'glb') return;
   rig.nocked.visible = visible;
 }
 
 export function flashCharacter(rig, amount) {
-  const mats = rig.materials;
-  for (const key of Object.keys(mats)) {
-    const mat = mats[key];
-    if (mat.isMeshStandardMaterial) {
+  const mats = rig.kind === 'glb' ? rig.materials : Object.values(rig.materials);
+  for (const mat of mats) {
+    if (!mat.isMeshStandardMaterial) continue;
+    if (rig.kind === 'glb') {
+      const base = mat.userData.baseEmissive || BLACK;
+      mat.emissive.copy(base).add(FLASH_COLOR.clone().multiplyScalar(amount));
+    } else {
       mat.emissive.setRGB(amount * 0.7, amount * 0.35, amount * 0.2);
     }
   }

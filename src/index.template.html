@@ -15,13 +15,27 @@
 
   <div id="hud" class="hidden">
     <div class="hud-top">
-      <div class="hud-brand">
+      <div class="hud-left">
         <div class="hud-kicker">VALE DAS FLECHAS</div>
-        <div id="hearts" class="hearts"></div>
-      </div>
-      <div class="hud-quest"><span>arqueiros</span><strong id="enemy-count">0</strong><i>/ 6</i></div>
-      <div class="hud-right">
+        <div class="hud-score"><span>arqueiros</span><strong id="enemy-count">0</strong><i>/ 6</i></div>
         <button class="chip chip-mini" data-action="sound" title="Som (M)"><span class="chip-icon">♪</span><span class="sound-label">som</span></button>
+      </div>
+      <div class="cozy-hud">
+        <div class="cozy-card">
+          <div class="cozy-row">
+            <div class="cozy-day"><span id="hud-weekday">Ter</span><b id="hud-date">16/12</b></div>
+            <div class="cozy-clock" id="hud-clock">18:40</div>
+          </div>
+          <div class="cozy-weather"><span class="cozy-sun">☀</span><span>Entardecer</span></div>
+          <div id="hearts" class="hearts cozy-hearts"></div>
+        </div>
+        <div class="cozy-avatar">
+          <div id="portrait" class="cozy-portrait">
+            <img src="assets/reference/portrait.png" alt="Rosto do arqueiro" draggable="false" />
+            <div id="portrait-flash"></div>
+          </div>
+          <div id="hud-status" class="cozy-status">Calmo</div>
+        </div>
       </div>
     </div>
     <div id="reticle"><span class="ring"></span><span class="dot"></span></div>
@@ -35,6 +49,7 @@
 
   <div id="overlay"></div>
 
+  <script>window.__ARCHER_GLB_B64 = "/*__ARCHER_B64__*/";</script>
   <script>
     /*__BUNDLE__*/
   </script>

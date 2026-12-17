@@ -1,6 +1,6 @@
 # Vale das Flechas
 
-Um jogo 3D de teste, em terceira pessoa e mundo aberto simples, feito para rodar direto no navegador.
+Um jogo 3D de teste, em terceira pessoa e mundo aberto simples, com visual low-poly estilo PS1, feito para rodar direto no navegador.
 
 ## Como abrir
 
@@ -17,20 +17,25 @@ Um jogo 3D de teste, em terceira pessoa e mundo aberto simples, feito para rodar
 | --- | --- |
 | Mover | `W` `A` `S` `D` |
 | Olhar / mirar | Mouse (pointer lock) |
-| Atirar flecha | Clique esquerdo |
-| Dash | `Shift` |
+| Carregar o arco | Segurar botão direito (até 0,7 s para carga máxima) |
+| Atirar flecha | Soltar o botão direito (quanto mais carga, mais longe) |
+| Empurrar | Clique esquerdo |
+| Dash (0,7 s de recarga) | `Shift` |
 | Pular | `Espaço` |
 | Pausar | `Esc` |
 | Reiniciar | `R` |
 | Ativar/desativar som | `M` |
 
-Objetivo: derrotar os **6 arqueiros mascarados** espalhados pelo vale. Você tem **5 corações** e vence ao derrubar todos.
+Cuidado com a respiração: segurar o botão direito por **2,5 s** faz o personagem desmaiar e ficar caído por 2 s.
+
+Objetivo: derrotar os **6 arqueiros** espalhados pelo vale. Você tem **5 corações** e vence ao derrubar todos.
 
 ## Arquivos
 
-- [`index.html`](./index.html) — o jogo completo, autocontido (Three.js, fontes e código embutidos).
+- [`index.html`](./index.html) — o jogo completo (Three.js, fontes, áudio e o modelo do arqueiro embutidos).
 - [`PROMPT.md`](./PROMPT.md) — o prompt reutilizável para pedir este jogo.
-- `src/` — código-fonte dividido em módulos (mundo, personagens, áudio e lógica).
+- `src/` — código-fonte dividido em módulos (mundo, personagens, áudio, lógica e pós-processamento PS1).
+- `assets/` — áudio, modelo 3D decimado do arqueiro e imagens de referência/HUD.
 - `build.mjs` — gera o `index.html` a partir de `src/`.
 - `tests/smoke.mjs` — teste de fumaça no Chrome headless.
 
