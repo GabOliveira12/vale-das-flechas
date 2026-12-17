@@ -43606,35 +43606,9 @@ void main() {
     }
   }
 
-  // src/game.js
-  hooks.hitmarker = hitmarker;
-  hooks.startHeadshotReplay = startHeadshotReplay;
-  hooks.supportHeightAt = supportHeightAt;
-  hooks.deckRimAt = deckRimAt;
-  hooks.activeHelixAt = activeHelixAt;
-  hooks.colliderActiveAtY = colliderActiveAtY;
-  hooks.canGrabGlider = canGrabGlider;
-  hooks.ladderAction = ladderAction;
-  hooks.requestLock = requestLock;
-  hooks.startGame = startGame;
-  hooks.pauseGame = pauseGame;
-  hooks.moveOverlayFocus = moveOverlayFocus;
-  hooks.activateOverlayFocus = activateOverlayFocus;
-  hooks.tryShove = tryShove;
-  hooks.triggerWin = triggerWin;
-  hooks.enemyVisionRange = enemyVisionRange;
-  var SHOVE_RANGE = 2.6;
-  var SHOVE_COOLDOWN = 0.6;
-  var SHOVE_STRENGTH = 5.5;
-  var SLOW_MIN = 0.35;
+  // src/render-ps1.js
   var canvas = document.querySelector("#game-canvas");
   shared.canvas = canvas;
-  var overlayEl = document.querySelector("#overlay");
-  shared.overlayEl = overlayEl;
-  var ps1FxEl = document.querySelector("#ps1-fx");
-  var ps1FxReady = false;
-  var uiItems = [];
-  var uiIndex = 0;
   var renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(1);
   renderer.shadowMap.enabled = true;
@@ -43739,6 +43713,34 @@ void main() {
     postMaterial.uniforms.uTime.value = time;
     renderer.render(postScene, postCamera);
   }
+
+  // src/game.js
+  hooks.hitmarker = hitmarker;
+  hooks.startHeadshotReplay = startHeadshotReplay;
+  hooks.supportHeightAt = supportHeightAt;
+  hooks.deckRimAt = deckRimAt;
+  hooks.activeHelixAt = activeHelixAt;
+  hooks.colliderActiveAtY = colliderActiveAtY;
+  hooks.canGrabGlider = canGrabGlider;
+  hooks.ladderAction = ladderAction;
+  hooks.requestLock = requestLock;
+  hooks.startGame = startGame;
+  hooks.pauseGame = pauseGame;
+  hooks.moveOverlayFocus = moveOverlayFocus;
+  hooks.activateOverlayFocus = activateOverlayFocus;
+  hooks.tryShove = tryShove;
+  hooks.triggerWin = triggerWin;
+  hooks.enemyVisionRange = enemyVisionRange;
+  var SHOVE_RANGE = 2.6;
+  var SHOVE_COOLDOWN = 0.6;
+  var SHOVE_STRENGTH = 5.5;
+  var SLOW_MIN = 0.35;
+  var overlayEl = document.querySelector("#overlay");
+  shared.overlayEl = overlayEl;
+  var ps1FxEl = document.querySelector("#ps1-fx");
+  var ps1FxReady = false;
+  var uiItems = [];
+  var uiIndex = 0;
   var world = createWorld(scene);
   var verticalWorld = createVerticalWorld(scene, world);
   if (scene.fog) {
