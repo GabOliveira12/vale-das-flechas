@@ -34658,9 +34658,20 @@ void main() {
     [[0, 36.5], [0, 29], [-1, 23], [-4, 18], [-7.5, 12], [-10.5, 6], [-12, 4]],
     [[-4, 18], [2, 15.5], [9, 16], [15, 18.5]],
     [[0, 29], [2, 20], [5, 9], [9, -1], [11, -10], [11.5, -16]],
-    [[5, 9], [2, -3], [-1, -13], [-3, -22], [-4, -28]],
-    [[-10.5, 6], [-17, 1], [-20, -5], [-23, -8]]
+    [[5, 9], [7, 3], [6, -4], [4, -9], [1, -13], [-3, -22], [-4, -28]],
+    [[-10.5, 6], [-17, 1], [-20, -5], [-23, -8]],
+    // trilhas que sobem para as árvores gigantes
+    [[11, -10], [15, -8], [18.5, -5.5]],
+    [[-23, -8], [-27, -14], [-30, -20.5]],
+    [[15, 18.5], [21, 21.5], [26, 24.5], [27.2, 27.5]],
+    [[-4, 18], [-11, 21.5], [-19, 23], [-23.5, 23]]
   ];
+  var CENTRAL_RING = [];
+  for (let i = 0; i <= 28; i++) {
+    const a = i / 28 * Math.PI * 2;
+    CENTRAL_RING.push([Math.cos(a) * 8.9, Math.sin(a) * 8.9]);
+  }
+  PATHS.push(CENTRAL_RING);
   var LANDMARKS = [
     { id: "ruinas", name: "Ru\xEDnas do Corvo", x: -12, z: 1, r: 10 },
     { id: "lago", name: "Lago Espelho", x: WATER.x, z: WATER.z, r: 15 },
@@ -35938,6 +35949,999 @@ void main() {
     return points;
   }
 
+  // src/vertical.js
+  var TAU = Math.PI * 2;
+  var STEP_RISE = 0.4;
+  var STEPS_PER_TURN = 24;
+  var DECK_THICKNESS = 0.26;
+  var _yUp = new Vector3(0, 1, 0);
+  var _m2 = new Matrix4();
+  var _q = new Quaternion();
+  var _v = new Vector3();
+  var _s = new Vector3();
+  function surfaceYAt(s, x, z, maxY) {
+    if (s.kind === "circle") {
+      const dx = x - s.x, dz = z - s.z;
+      if (dx * dx + dz * dz > s.r * s.r) return null;
+      return s.y <= maxY + 1e-4 ? s.y : null;
+    }
+    if (s.kind === "rect") {
+      const c = Math.cos(s.rot || 0), sn = Math.sin(s.rot || 0);
+      const dx = x - s.x, dz = z - s.z;
+      const u = dx * c - dz * sn;
+      const v = dx * sn + dz * c;
+      if (Math.abs(u) > s.hw || Math.abs(v) > s.hd) return null;
+      return s.y <= maxY + 1e-4 ? s.y : null;
+    }
+    if (s.kind === "bridge") {
+      const vx = s.bx - s.ax, vz = s.bz - s.az;
+      const len2 = vx * vx + vz * vz || 1;
+      const t = ((x - s.ax) * vx + (z - s.az) * vz) / len2;
+      if (t < -1e-3 || t > 1.001) return null;
+      const px2 = s.ax + vx * t, pz2 = s.az + vz * t;
+      const dx = x - px2, dz = z - pz2;
+      if (dx * dx + dz * dz > s.halfW * s.halfW) return null;
+      const y = s.yA + (s.yB - s.yA) * clamp2(t, 0, 1);
+      return y <= maxY + 1e-4 ? y : null;
+    }
+    if (s.kind === "helix") {
+      const dx = x - s.x, dz = z - s.z;
+      const rad = Math.hypot(dx, dz);
+      if (Math.abs(rad - s.r) > s.halfWidth) return null;
+      let f = (Math.atan2(dz, dx) - s.a0) * s.dir;
+      f = (f % TAU + TAU) % TAU / TAU;
+      const j = Math.min(s.stepsPerTurn - 1, Math.floor(f * s.stepsPerTurn));
+      let best = null;
+      for (let k = 0; k < s.turns; k++) {
+        const y = s.y0 + (k * s.stepsPerTurn + j + 1) * s.stepRise;
+        if (y <= maxY + 1e-4 && (best === null || y > best)) best = y;
+      }
+      return best;
+    }
+    return null;
+  }
+  function highestSurfaceAt(surfaces, x, z, maxY) {
+    let best = -Infinity;
+    for (let i = 0; i < surfaces.length; i++) {
+      const y = surfaceYAt(surfaces[i], x, z, maxY);
+      if (y !== null && y > best) best = y;
+    }
+    return best;
+  }
+  function speckleTexture(hex, seed, rx = 2, ry = 4) {
+    const c = document.createElement("canvas");
+    c.width = 32;
+    c.height = 32;
+    const g = c.getContext("2d");
+    g.fillStyle = hex;
+    g.fillRect(0, 0, 32, 32);
+    const rng = mulberry32(seed);
+    for (let i = 0; i < 190; i++) {
+      const a = 0.04 + rng() * 0.12;
+      g.fillStyle = rng() < 0.5 ? `rgba(0,0,0,${a})` : `rgba(255,225,190,${a})`;
+      const w = rng() < 0.18 ? 8 + rng() * 14 : 1 + rng() * 5;
+      g.fillRect(rng() * 32, rng() * 32, w, 1 + rng() * 2);
+    }
+    const t = new CanvasTexture(c);
+    t.wrapS = t.wrapT = RepeatWrapping;
+    t.repeat.set(rx, ry);
+    t.magFilter = NearestFilter;
+    t.minFilter = NearestFilter;
+    t.colorSpace = SRGBColorSpace;
+    return t;
+  }
+  function makeMaterials() {
+    const wood = new MeshStandardMaterial({ map: speckleTexture("#705039", 31, 2, 5), color: 16777215, roughness: 0.95, flatShading: true });
+    const woodDark = new MeshStandardMaterial({ map: speckleTexture("#4e3626", 32, 2, 5), color: 16777215, roughness: 1, flatShading: true });
+    const woodLight = new MeshStandardMaterial({ map: speckleTexture("#8b6545", 33, 2, 5), color: 16777215, roughness: 0.92, flatShading: true });
+    const bark = new MeshStandardMaterial({ map: speckleTexture("#4c3929", 34, 3, 6), color: 16777215, roughness: 1, flatShading: true });
+    const roof = new MeshStandardMaterial({ map: speckleTexture("#473730", 35, 2, 3), color: 16777215, roughness: 1, flatShading: true });
+    const leaf = new MeshStandardMaterial({ map: speckleTexture("#4a643b", 36, 2, 2), color: 16777215, roughness: 1, flatShading: true });
+    const leafLight = new MeshStandardMaterial({ map: speckleTexture("#667944", 37, 2, 2), color: 16777215, roughness: 1, flatShading: true });
+    const cloth = new MeshStandardMaterial({ color: 10240050, roughness: 1, flatShading: true, side: DoubleSide });
+    const clothDark = new MeshStandardMaterial({ color: 7023910, roughness: 1, flatShading: true, side: DoubleSide });
+    const cream = new MeshStandardMaterial({ color: 14206364, roughness: 1, flatShading: true });
+    const iron = new MeshStandardMaterial({ color: 4078658, roughness: 0.8, metalness: 0.35, flatShading: true });
+    const flame = new MeshBasicMaterial({ color: 16761962 });
+    const windowLight = new MeshBasicMaterial({ color: 15248482 });
+    return { wood, woodDark, woodLight, bark, roof, leaf, leafLight, cloth, clothDark, cream, iron, flame, windowLight };
+  }
+  function put(parent, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, shadow = true) {
+    const m = new Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.rotation.set(rx, ry, rz);
+    if (shadow) {
+      m.castShadow = true;
+      m.receiveShadow = true;
+    }
+    parent.add(m);
+    return m;
+  }
+  function beam(parent, a, b, r0, r1, mat, radial = 6) {
+    const d = b.clone().sub(a);
+    const len = d.length();
+    if (len < 1e-3) return null;
+    const m = new Mesh(new CylinderGeometry(r1, r0, len, radial, 1, false), mat);
+    m.position.copy(a).addScaledVector(d, 0.5);
+    m.quaternion.setFromUnitVectors(_yUp, d.clone().normalize());
+    m.castShadow = true;
+    m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  }
+  function createVerticalWorld(scene2, world2) {
+    const surfaceList = [];
+    const enemySpawns = [];
+    const arrowCaches = [];
+    const houses = [];
+    const trees = [];
+    const lookouts = [];
+    const flickerLights = [];
+    const MAT = makeMaterials();
+    const stepMats = [];
+    const stepCols = [];
+    const postMats = [];
+    const deckMats = [];
+    const bridgeMats = [];
+    const leafMats = [];
+    const leafCols = [];
+    const woodTones = [16777215, 15192760, 14271658, 15851720];
+    const leafTones = [16777215, 14804930, 13096870, 15786688];
+    function clearInstances(meshes, x, z, r) {
+      for (const mesh of meshes) {
+        if (!mesh || !mesh.isInstancedMesh) continue;
+        const arr = mesh.instanceMatrix.array;
+        let changed = false;
+        for (let i = 0; i < mesh.count; i++) {
+          _m2.fromArray(arr, i * 16);
+          const px2 = _m2.elements[12], pz2 = _m2.elements[14];
+          if ((px2 - x) * (px2 - x) + (pz2 - z) * (pz2 - z) < r * r) {
+            _m2.makeScale(1e-4, 1e-4, 1e-4);
+            _m2.toArray(arr, i * 16);
+            changed = true;
+          }
+        }
+        if (changed) mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+    function pruneColliders(x, z, r) {
+      for (let i = world2.colliders.length - 1; i >= 0; i--) {
+        const c = world2.colliders[i];
+        if ((c.x - x) * (c.x - x) + (c.z - z) * (c.z - z) < r * r) world2.colliders.splice(i, 1);
+      }
+    }
+    function clearArea(x, z, r) {
+      clearInstances([world2.trees.trunks, world2.trees.broads, world2.trees.pines, world2.rocks, world2.bushes], x, z, r);
+      pruneColliders(x, z, r);
+    }
+    const TREE_SPECS = [
+      {
+        id: "central",
+        x: 0,
+        z: 0,
+        command: true,
+        baseR: 4.35,
+        topR: 1.25,
+        stairR: 6.15,
+        halfWidth: 0.78,
+        turns: 5,
+        deckR: 7.15,
+        clearR: 7.8,
+        leaf: 1,
+        canopyR: 15.5,
+        trunkExtra: 12
+      },
+      {
+        id: "east",
+        x: 22,
+        z: -6,
+        baseR: 2.85,
+        topR: 0.8,
+        stairR: 4.55,
+        halfWidth: 0.7,
+        turns: 3,
+        deckR: 5.65,
+        clearR: 6.4,
+        leaf: 0.66,
+        canopyR: 10.5,
+        trunkExtra: 8
+      },
+      {
+        id: "nw",
+        x: -34,
+        z: -24,
+        baseR: 2.85,
+        topR: 0.8,
+        stairR: 4.55,
+        halfWidth: 0.7,
+        turns: 3,
+        deckR: 5.65,
+        clearR: 6.4,
+        leaf: 0.64,
+        canopyR: 10.2,
+        trunkExtra: 8
+      },
+      {
+        id: "se",
+        x: 30,
+        z: 31,
+        baseR: 2.85,
+        topR: 0.8,
+        stairR: 4.55,
+        halfWidth: 0.7,
+        turns: 3,
+        deckR: 5.65,
+        clearR: 6.4,
+        leaf: 0.64,
+        canopyR: 10.2,
+        trunkExtra: 8
+      },
+      {
+        id: "sw",
+        x: -27,
+        z: 26,
+        baseR: 2.85,
+        topR: 0.8,
+        stairR: 4.55,
+        halfWidth: 0.7,
+        turns: 3,
+        deckR: 5.65,
+        clearR: 6.4,
+        leaf: 0.62,
+        canopyR: 10,
+        trunkExtra: 8
+      }
+    ];
+    for (const s of TREE_SPECS) {
+      s.a0 = s.command ? Math.PI / 2 : Math.atan2(-s.z, -s.x);
+      const sx = s.x + Math.cos(s.a0) * s.stairR;
+      const sz = s.z + Math.sin(s.a0) * s.stairR;
+      s.y0 = terrainHeight(sx, sz) + 0.045;
+      s.deckYs = [];
+      for (let k = 1; k <= s.turns; k++) s.deckYs.push(s.y0 + k * STEPS_PER_TURN * STEP_RISE);
+      s.topY = s.deckYs[s.deckYs.length - 1];
+      s.baseY = terrainHeight(s.x, s.z);
+      s.trunkTop = s.topY + s.trunkExtra;
+      s.gaps = Array.from({ length: s.turns + 1 }, () => []);
+      for (let k = 0; k <= s.turns; k++) s.gaps[k].push(s.a0);
+    }
+    const byId = Object.fromEntries(TREE_SPECS.map((s) => [s.id, s]));
+    const central = byId.central;
+    const east = byId.east;
+    const bridgeCD = Math.atan2(east.z - central.z, east.x - central.x);
+    central.gaps[3].push(bridgeCD);
+    east.gaps[3].push(Math.atan2(central.z - east.z, central.x - east.x));
+    lookouts.push({ tree: "central", level: 2, angle: central.a0 + Math.PI - 0.8, radius: 2.1, label: "mirante" });
+    lookouts.push({ tree: "central", level: 4, angle: central.a0 + Math.PI * 0.55, radius: 2, label: "mirante" });
+    lookouts.push({ tree: "central", level: 5, angle: central.a0 - 0.95, radius: 2.6, label: "glider" });
+    lookouts.push({ tree: "east", level: 3, angle: east.a0 + Math.PI * 0.6, radius: 1.9, label: "mirante" });
+    for (const s of [byId.nw, byId.se, byId.sw]) {
+      lookouts.push({ tree: s.id, level: 2, angle: s.a0 - Math.PI * 0.55, radius: 1.9, label: "mirante" });
+    }
+    lookouts.push({ tree: "nw", level: 3, angle: byId.nw.a0 - Math.PI * 0.42, radius: 2.05, label: "treehouseSite" });
+    lookouts.push({ tree: "se", level: 3, angle: byId.se.a0 - Math.PI * 0.42, radius: 2.05, label: "treehouseSite" });
+    for (const l of lookouts) byId[l.tree].gaps[l.level].push(l.angle);
+    function addLadder(parent, a, b, width = 0.46) {
+      const d = b.clone().sub(a);
+      const len = d.length();
+      const side = new Vector3().crossVectors(d.clone().normalize(), _yUp);
+      if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
+      side.normalize().multiplyScalar(width / 2);
+      for (const sg of [-1, 1]) beam(parent, a.clone().addScaledVector(side, sg), b.clone().addScaledVector(side, sg), 0.034, 0.034, MAT.woodDark, 4);
+      const n = Math.max(3, Math.floor(len / 0.33));
+      for (let i = 1; i < n; i++) {
+        const p = a.clone().addScaledVector(d, i / n);
+        beam(parent, p.clone().sub(side), p.clone().add(side), 0.028, 0.028, MAT.woodDark, 4);
+      }
+    }
+    function buildGiantTree2(s) {
+      clearArea(s.x, s.z, s.clearR);
+      const trunkH = s.trunkTop - (s.baseY - 1.2);
+      const trunk = put(
+        scene2,
+        new CylinderGeometry(s.topR, s.baseR, trunkH, 12, 6, false),
+        MAT.bark,
+        s.x,
+        s.baseY - 1.2 + trunkH / 2,
+        s.z,
+        0,
+        s.id === "central" ? 0.35 : s.a0,
+        0
+      );
+      trunk.receiveShadow = true;
+      for (let i = 0; i < 8; i++) {
+        const a = s.a0 + i * TAU / 8 + 0.22;
+        const ex = s.x + Math.cos(a) * (s.baseR + 2.6);
+        const ez = s.z + Math.sin(a) * (s.baseR + 2.6);
+        const ey = terrainHeight(ex, ez) + 0.15;
+        beam(
+          scene2,
+          new Vector3(s.x + Math.cos(a) * (s.baseR * 0.35), s.baseY + 1.8, s.z + Math.sin(a) * (s.baseR * 0.35)),
+          new Vector3(ex, ey, ez),
+          0.75,
+          0.16,
+          MAT.bark,
+          6
+        );
+      }
+      const topBase = s.topY + 3.2;
+      for (let i = 0; i < 5; i++) {
+        const a = i * TAU / 5 + (s.id === "central" ? 0.45 : 0.9);
+        const start = new Vector3(s.x + Math.cos(a) * 0.7, topBase - 3.4 - i * 0.35, s.z + Math.sin(a) * 0.7);
+        const end = new Vector3(s.x + Math.cos(a) * (s.canopyR * 0.55), topBase - 0.8 - i * 0.25, s.z + Math.sin(a) * (s.canopyR * 0.55));
+        beam(scene2, start, end, 0.42 * s.leaf, 0.13, MAT.bark, 6);
+      }
+      const blobs = [
+        [0, 8, 0, 7.2, 4.6],
+        [5.4, 6.2, 2.2, 4.8, 3.4],
+        [-5.6, 5.6, -2.4, 4.9, 3.2],
+        [3.8, 9.1, -4.5, 4.5, 3.1],
+        [-3.3, 10, 4.3, 4.7, 3.2],
+        [7.7, 4.8, -1.3, 4, 2.6],
+        [-8, 4.6, 1, 3.8, 2.5],
+        [1.2, 12.2, 1.4, 4.6, 3.3],
+        [-2.3, 6.5, 6.6, 4, 2.8],
+        [2.5, 5.8, -7, 3.8, 2.6]
+      ];
+      for (const [ox, oy, oz, rr, hh] of blobs) {
+        const sc = s.leaf * (0.97 + Math.random() * 0.06);
+        _m2.compose(
+          new Vector3(s.x + ox * sc, s.topY + oy * s.leaf, s.z + oz * sc),
+          _q.setFromEuler(new Euler(0, Math.random() * TAU, 0)),
+          _s.set(rr * sc, hh * sc, rr * sc)
+        );
+        leafMats.push(_m2.clone());
+        leafCols.push(leafTones[leafMats.length % leafTones.length]);
+      }
+      for (let i = 0; i < 7; i++) {
+        const a = i * 2.399;
+        const rr = s.canopyR * (0.15 + i % 3 * 0.19);
+        _m2.compose(
+          new Vector3(s.x + Math.cos(a) * rr, s.topY + (9 + i % 4 * 1.25) * s.leaf, s.z + Math.sin(a) * rr),
+          _q.setFromEuler(new Euler(0, a, 0)),
+          _s.set(s.leaf * (2.8 + i % 3 * 0.6), s.leaf * (2.1 + i % 2 * 0.4), s.leaf * (2.8 + i % 3 * 0.6))
+        );
+        leafMats.push(_m2.clone());
+        leafCols.push(leafTones[(i + 2) % leafTones.length]);
+      }
+      for (const h of [0.16, 0.36, 0.58, 0.8]) {
+        const y = s.baseY + (s.trunkTop - s.baseY) * h;
+        const rr = MathUtils.lerp(s.baseR, s.topR, h);
+        put(scene2, new TorusGeometry(rr + 0.03, 0.06, 4, 12), MAT.woodDark, s.x, y, s.z, Math.PI / 2, 0, 0);
+      }
+      const totalSteps = s.turns * STEPS_PER_TURN;
+      for (let i = 0; i < totalSteps; i++) {
+        const k = Math.floor(i / STEPS_PER_TURN);
+        const j = i % STEPS_PER_TURN;
+        const a = s.a0 + k * TAU + (j + 0.5) * TAU / STEPS_PER_TURN;
+        const top = s.y0 + (i + 1) * STEP_RISE;
+        const px2 = s.x + Math.cos(a) * s.stairR;
+        const pz2 = s.z + Math.sin(a) * s.stairR;
+        _q.setFromEuler(new Euler(0, -a, 0));
+        _m2.compose(
+          new Vector3(px2, top - 0.065, pz2),
+          _q,
+          _s.set(s.halfWidth * 2, 0.13, TAU * s.stairR / STEPS_PER_TURN * 1.04)
+        );
+        stepMats.push(_m2.clone());
+        stepCols.push(woodTones[i % woodTones.length]);
+        if (i % 3 === 0) {
+          const pr = s.stairR + s.halfWidth - 0.06;
+          _q.setFromEuler(new Euler(0, -a, 0));
+          _m2.compose(
+            new Vector3(s.x + Math.cos(a) * pr, top + 0.5, s.z + Math.sin(a) * pr),
+            _q,
+            _s.set(0.09, 1, 0.09)
+          );
+          postMats.push(_m2.clone());
+        }
+      }
+      {
+        const pts = [];
+        for (let i = 0; i < totalSteps; i += 2) {
+          const a = s.a0 + (i + 0.5) * TAU / STEPS_PER_TURN;
+          const top = s.y0 + (i + 1) * STEP_RISE;
+          pts.push(new Vector3(
+            s.x + Math.cos(a) * (s.stairR + s.halfWidth - 0.08),
+            top + 1,
+            s.z + Math.sin(a) * (s.stairR + s.halfWidth - 0.08)
+          ));
+        }
+        const curve = new CatmullRomCurve3(pts, false, "centripetal");
+        put(scene2, new TubeGeometry(curve, Math.max(40, pts.length * 2), 0.055, 4, false), MAT.woodDark);
+      }
+      for (let k = 0; k < s.turns; k++) {
+        const y = s.deckYs[k];
+        const deck = put(scene2, new CylinderGeometry(s.deckR, s.deckR * 0.96, DECK_THICKNESS, 30, 1, false), MAT.wood, s.x, y - DECK_THICKNESS / 2, s.z);
+        deck.receiveShadow = true;
+        for (let i = 0; i < 8; i++) {
+          const a = i * TAU / 8 + s.a0 * 0.31;
+          beam(
+            scene2,
+            new Vector3(s.x + Math.cos(a) * 0.8, y - 0.25, s.z + Math.sin(a) * 0.8),
+            new Vector3(s.x + Math.cos(a) * (s.deckR - 0.15), y - 0.25, s.z + Math.sin(a) * (s.deckR - 0.15)),
+            0.09,
+            0.06,
+            MAT.woodDark,
+            5
+          );
+        }
+        const gaps = s.gaps[k + 1].slice().sort((a, b) => a - b);
+        const railR = s.deckR - 0.18;
+        for (let gi = 0; gi < gaps.length; gi++) {
+          const a1 = gaps[gi] + 0.3;
+          const next = gi + 1 < gaps.length ? gaps[gi + 1] : gaps[0] + TAU;
+          const a2 = next - 0.3;
+          if (a2 - a1 < 0.22) continue;
+          addRailingArc(scene2, s.x, y + 0.96, s.z, railR, a1, a2, s.a0, k, s.turns);
+        }
+        for (let i = 0; i < 24; i++) {
+          const a = i * TAU / 24;
+          let blocked = false;
+          for (const g of gaps) {
+            let d = Math.abs(((a - g + Math.PI) % TAU + TAU) % TAU - Math.PI);
+            if (d < 0.34) blocked = true;
+          }
+          if (blocked) continue;
+          _q.setFromEuler(new Euler(0, -a, 0));
+          _m2.compose(new Vector3(s.x + Math.cos(a) * railR, y + 0.46, s.z + Math.sin(a) * railR), _q, _s.set(0.08, 0.95, 0.08));
+          postMats.push(_m2.clone());
+        }
+      }
+      if (s.command) {
+        for (const k of [1, 3, 5]) {
+          const a = s.a0 + Math.PI * 0.9 + k * 0.35;
+          const px2 = s.x + Math.cos(a) * (s.deckR - 0.7);
+          const pz2 = s.z + Math.sin(a) * (s.deckR - 0.7);
+          const py2 = s.deckYs[k - 1];
+          const poleTop = py2 + 3.4;
+          put(scene2, new CylinderGeometry(0.05, 0.07, 3.4, 5), MAT.woodDark, px2, py2 + 1.7, pz2);
+          const banner = put(scene2, new PlaneGeometry(0.85, 1.05), MAT.cloth, px2 + 0.43, poleTop - 0.75, pz2, 0, 0.4, 0.06);
+          banner.userData.banner = true;
+        }
+      }
+      if (s.command) {
+        const l = new PointLight(16754778, 10, 13, 2);
+        l.position.set(s.x, s.deckYs[2] + 2.3, s.z + 4.6);
+        scene2.add(l);
+        flickerLights.push({ light: l, base: 10, phase: 1.7 });
+      }
+      world2.colliders.push({ x: s.x, z: s.z, r: s.baseR * 1.02, y0: s.baseY - 2, y1: s.trunkTop + 2 });
+      surfaceList.push({
+        kind: "helix",
+        x: s.x,
+        z: s.z,
+        r: s.stairR,
+        halfWidth: s.halfWidth + 0.08,
+        a0: s.a0,
+        dir: 1,
+        stepsPerTurn: STEPS_PER_TURN,
+        stepRise: STEP_RISE,
+        turns: s.turns,
+        y0: s.y0
+      });
+      for (const y of s.deckYs) surfaceList.push({ kind: "circle", x: s.x, z: s.z, r: s.deckR, y });
+      const tree = { ...s, topY: s.topY, a0: s.a0, y0: s.y0, deckYs: s.deckYs };
+      trees.push(tree);
+      return tree;
+    }
+    function addRailingArc(parent, cx, y, cz, r, from, to, a0, k, turns) {
+      const pts = [];
+      const n = Math.max(2, Math.ceil((to - from) / 0.22));
+      for (let i = 0; i <= n; i++) {
+        const a = from + (to - from) * (i / n);
+        pts.push(new Vector3(cx + Math.cos(a) * r, y, cz + Math.sin(a) * r));
+      }
+      if (pts.length < 2) return;
+      const curve = new CatmullRomCurve3(pts, false, "centripetal");
+      put(parent, new TubeGeometry(curve, Math.max(8, n), 0.05, 4, false), MAT.woodDark);
+    }
+    for (const s of TREE_SPECS) buildGiantTree2(s);
+    function buildCommandDetails(s) {
+      for (const [k, ang] of [[2, s.a0 + 2.3], [4, s.a0 - 2]]) {
+        const y = s.deckYs[k];
+        const r = s.deckR - 1.15;
+        const bx = s.x + Math.cos(ang) * r, bz = s.z + Math.sin(ang) * r;
+        put(scene2, new BoxGeometry(1.9, 0.18, 1.9), MAT.woodDark, bx, y + 2.25, bz, 0, -ang, 0);
+        for (const [ox, oz] of [[-0.77, -0.77], [0.77, -0.77], [-0.77, 0.77], [0.77, 0.77]]) {
+          const ca = Math.cos(ang), sa = Math.sin(ang);
+          const wx = bx + ox * ca - oz * sa;
+          const wz = bz + ox * sa + oz * ca;
+          put(scene2, new BoxGeometry(0.16, 2.25, 0.16), MAT.woodDark, wx, y + 1.12, wz);
+        }
+        put(scene2, new ConeGeometry(1.55, 1.05, 4), MAT.roof, bx, y + 3.15, bz, 0, Math.PI / 4 - ang, 0);
+        put(scene2, new BoxGeometry(0.8, 0.08, 0.08), MAT.iron, bx + 0.6, y + 2.55, bz, 0, 0.5, 0.5);
+        put(scene2, new CylinderGeometry(0.25, 0.25, 0.08, 8), MAT.clothDark, bx - 0.5, y + 2.55, bz, Math.PI / 2, 0, 0.2);
+        addLadder(
+          scene2,
+          new Vector3(bx - Math.cos(ang) * 1.06, y, bz - Math.sin(ang) * 1.06),
+          new Vector3(bx - Math.cos(ang) * 0.96, y + 2.28, bz - Math.sin(ang) * 0.96),
+          0.42
+        );
+      }
+      for (const k of [2, 4]) {
+        const y = s.deckYs[k - 1];
+        for (let i = 0; i < 16; i++) {
+          const a = i * TAU / 16 + 0.12;
+          let blocked = false;
+          for (const g of s.gaps[k]) {
+            const d = Math.abs(((a - g + Math.PI) % TAU + TAU) % TAU - Math.PI);
+            if (d < 0.36) blocked = true;
+          }
+          if (blocked) continue;
+          const rr = s.deckR - 0.48;
+          const px2 = s.x + Math.cos(a) * rr, pz2 = s.z + Math.sin(a) * rr;
+          put(scene2, new CylinderGeometry(0.04, 0.1, 0.95, 4), MAT.woodDark, px2, y + 0.45, pz2, 0, a, 0.08);
+        }
+      }
+      {
+        const y = s.topY;
+        const pa = s.a0 + 2.25;
+        const pr = s.deckR - 1.55;
+        const cx = s.x + Math.cos(pa) * pr, cz = s.z + Math.sin(pa) * pr;
+        const half = 1.05, ph = 2.35;
+        for (const [ox, oz] of [[-half, -half], [half, -half], [-half, half], [half, half]]) {
+          put(scene2, new CylinderGeometry(0.09, 0.13, ph, 5), MAT.woodDark, cx + ox, y + ph / 2, cz + oz);
+          world2.colliders.push({ x: cx + ox, z: cz + oz, r: 0.12, y0: y - 0.2, y1: y + ph + 1.2 });
+        }
+        put(scene2, new ConeGeometry(1.85, 1, 4), MAT.clothDark, cx, y + ph + 0.5, cz, 0, Math.PI / 4 - pa, 0);
+        put(scene2, new BoxGeometry(2.4, 0.8, 0.08), MAT.clothDark, cx - Math.cos(pa) * 0.9, y + 1.85, cz - Math.sin(pa) * 0.9, 0, -pa + Math.PI / 2, 0);
+        put(scene2, new BoxGeometry(1.25, 0.09, 0.8), MAT.woodLight, cx, y + 0.78, cz);
+        for (const [ox, oz] of [[-0.52, -0.3], [0.52, -0.3], [-0.52, 0.3], [0.52, 0.3]]) {
+          put(scene2, new BoxGeometry(0.07, 0.74, 0.07), MAT.woodDark, cx + ox, y + 0.37, cz + oz);
+        }
+        put(scene2, new BoxGeometry(0.7, 0.025, 0.44), MAT.cream, cx, y + 0.84, cz, 0, 0.3, 0);
+        put(scene2, new BoxGeometry(0.55, 0.42, 0.42), MAT.woodDark, cx - 0.85, y + 0.22, cz + 0.85);
+        put(scene2, new BoxGeometry(0.58, 0.07, 0.44), MAT.iron, cx - 0.85, y + 0.4, cz + 0.85);
+        put(scene2, new BoxGeometry(0.43, 0.3, 0.3), MAT.woodDark, cx + 0.9, y + 0.16, cz + 0.76);
+      }
+    }
+    buildCommandDetails(central);
+    const houseColliderR = 0.1;
+    function toWorld(spec, u, v) {
+      const c = Math.cos(spec.rot || 0), sn = Math.sin(spec.rot || 0);
+      return [spec.x + u * c + v * sn, spec.z - u * sn + v * c];
+    }
+    function addWallColliders(spec, u1, v1, u2, v2) {
+      const [ax, az] = toWorld(spec, u1, v1);
+      const [bx, bz] = toWorld(spec, u2, v2);
+      const len = Math.hypot(bx - ax, bz - az);
+      const n = Math.max(1, Math.ceil(len / 0.2));
+      const y0 = (spec.floorY ?? 0) - 1.5;
+      const y1 = (spec.floorY ?? 0) + (spec.wh ?? 2.45) + 0.8;
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        world2.colliders.push({ x: ax + (bx - ax) * t, z: az + (bz - az) * t, r: houseColliderR, y0, y1 });
+      }
+    }
+    function buildCabin(spec) {
+      const { x, z, rot = 0, floorY, w = 3.5, d = 3.5, wh = 2.45, addFloorSurface = true } = spec;
+      const g = new Group();
+      g.position.set(x, floorY, z);
+      g.rotation.y = rot;
+      scene2.add(g);
+      const doorW = 1.36, doorH = 2.12;
+      const t = 0.16;
+      put(g, new BoxGeometry(w + 0.16, 0.16, d + 0.16), MAT.woodDark, 0, -0.08, 0);
+      for (const [ox, oz] of [[-w / 2 + 0.1, -d / 2 + 0.1], [w / 2 - 0.1, -d / 2 + 0.1], [-w / 2 + 0.1, d / 2 - 0.1], [w / 2 - 0.1, d / 2 - 0.1]]) {
+        put(g, new BoxGeometry(0.22, 0.65, 0.22), MAT.woodDark, ox, -0.45, oz);
+      }
+      if (addFloorSurface) {
+        surfaceList.push({ kind: "rect", x, z, hw: w / 2 + 0.1, hd: d / 2 + 0.1, rot, y: floorY });
+      }
+      put(g, new BoxGeometry(w, wh, t), MAT.wood, 0, wh / 2, d / 2);
+      put(g, new BoxGeometry(t, wh, d), MAT.wood, -w / 2, wh / 2, 0);
+      put(g, new BoxGeometry(t, wh, d), MAT.wood, w / 2, wh / 2, 0);
+      const segW = (w - doorW) / 2;
+      put(g, new BoxGeometry(segW, wh, t), MAT.wood, -(doorW / 2 + segW / 2), wh / 2, -d / 2);
+      put(g, new BoxGeometry(segW, wh, t), MAT.wood, doorW / 2 + segW / 2, wh / 2, -d / 2);
+      put(g, new BoxGeometry(doorW, wh - doorH, t), MAT.wood, 0, doorH + (wh - doorH) / 2, -d / 2);
+      put(g, new BoxGeometry(0.09, doorH, 0.25), MAT.woodDark, -doorW / 2 - 0.04, doorH / 2, -d / 2);
+      put(g, new BoxGeometry(0.09, doorH, 0.25), MAT.woodDark, doorW / 2 + 0.04, doorH / 2, -d / 2);
+      put(g, new BoxGeometry(doorW + 0.22, 0.11, 0.27), MAT.woodDark, 0, doorH + 0.055, -d / 2);
+      const door = new Group();
+      door.position.set(-doorW / 2, 0, -d / 2 - 0.09);
+      door.rotation.y = -0.95;
+      g.add(door);
+      put(door, new BoxGeometry(doorW * 0.93, doorH - 0.14, 0.07), MAT.woodDark, doorW * 0.46, (doorH - 0.14) / 2, 0);
+      put(door, new BoxGeometry(0.08, 0.08, 0.11), MAT.iron, doorW * 0.82, 1.1, 0);
+      const roofR = Math.max(w, d) * 0.79;
+      put(g, new ConeGeometry(roofR, 1.5, 4), MAT.roof, 0, wh + 0.72, 0, 0, Math.PI / 4, 0);
+      put(g, new ConeGeometry(0.09, 0.5, 4), MAT.woodDark, 0, wh + 1.68, 0);
+      const winMat = MAT.windowLight;
+      for (const side of [-1, 1]) {
+        put(g, new BoxGeometry(0.04, 0.5, 0.62), winMat, side * (w / 2 + 0.045), 1.5, -0.05, 0, 0, 0, false);
+        put(g, new BoxGeometry(0.055, 0.64, 0.08), MAT.woodDark, side * (w / 2 + 0.05), 1.5, -0.37);
+        put(g, new BoxGeometry(0.055, 0.64, 0.08), MAT.woodDark, side * (w / 2 + 0.05), 1.5, 0.27);
+      }
+      put(g, new BoxGeometry(0.62, 0.5, 0.04), winMat, 0.72, 1.62, d / 2 + 0.045, 0, 0, 0, false);
+      put(g, new BoxGeometry(0.7, 0.66, 0.06), MAT.woodDark, 0.72, 1.62, d / 2 + 0.04);
+      put(g, new BoxGeometry(1, 0.27, 1.55), MAT.woodDark, -w / 2 + 0.64, 0.19, 0.52);
+      put(g, new BoxGeometry(0.88, 0.14, 1.35), MAT.cream, -w / 2 + 0.64, 0.4, 0.52);
+      put(g, new BoxGeometry(0.78, 0.1, 0.38), MAT.cream, -w / 2 + 0.64, 0.52, 1.08);
+      put(g, new BoxGeometry(1, 0.1, 0.38), MAT.cloth, -w / 2 + 0.64, 0.37, 0.08);
+      put(g, new BoxGeometry(0.95, 0.08, 0.58), MAT.woodLight, w / 2 - 0.66, 0.7, 0.64);
+      for (const [ox, oz] of [[-0.38, -0.2], [0.38, -0.2], [-0.38, 0.2], [0.38, 0.2]]) {
+        put(g, new BoxGeometry(0.07, 0.68, 0.07), MAT.woodDark, w / 2 - 0.66 + ox, 0.34, 0.64 + oz);
+      }
+      put(g, new BoxGeometry(0.075, 0.045, 0.075), MAT.cream, w / 2 - 0.77, 0.775, 0.62);
+      put(g, new BoxGeometry(0.1, 0.1, 0.1), MAT.iron, w / 2 - 0.52, 0.8, 0.66);
+      put(g, new BoxGeometry(0.85, 0.08, 0.25), MAT.wood, w / 2 - 0.64, 0.38, 0.06);
+      put(g, new BoxGeometry(0.07, 0.38, 0.07), MAT.woodDark, w / 2 - 0.95, 0.19, 0.06);
+      put(g, new BoxGeometry(0.07, 0.38, 0.07), MAT.woodDark, w / 2 - 0.35, 0.19, 0.06);
+      put(g, new BoxGeometry(0.55, 0.48, 0.42), MAT.woodDark, -w / 2 + 0.48, 0.24, d / 2 - 0.46);
+      put(g, new BoxGeometry(0.57, 0.07, 0.44), MAT.iron, -w / 2 + 0.48, 0.38, d / 2 - 0.46);
+      put(g, new BoxGeometry(0.92, 0.08, 0.28), MAT.woodLight, 0.7, 1.62, d / 2 - 0.28);
+      put(g, new BoxGeometry(0.1, 0.26, 0.1), MAT.cream, 0.32, 1.74, d / 2 - 0.28);
+      put(g, new BoxGeometry(0.18, 0.25, 0.12), MAT.iron, 0.92, 1.79, d / 2 - 0.28);
+      put(g, new PlaneGeometry(1.25, 1.7), MAT.clothDark, 0.15, 0.012, 0.18, -Math.PI / 2, 0, 0, false);
+      put(g, new CylinderGeometry(0.012, 0.012, 0.48, 4), MAT.iron, 0, wh - 0.25, 0.05);
+      put(g, new OctahedronGeometry(0.115, 0), MAT.flame, 0, wh - 0.5, 0.05, 0, 0, 0, false);
+      if (spec.light !== false) {
+        const l = new PointLight(16757850, 9, 6.2, 2);
+        l.position.set(x, floorY + wh - 0.55, z);
+        scene2.add(l);
+        flickerLights.push({ light: l, base: 9, phase: x * 0.7 + z * 0.4 });
+      }
+      addWallColliders(spec, -w / 2, d / 2, w / 2, d / 2);
+      addWallColliders(spec, -w / 2, -d / 2, -w / 2, d / 2);
+      addWallColliders(spec, w / 2, -d / 2, w / 2, d / 2);
+      addWallColliders(spec, -w / 2, -d / 2, -doorW / 2, -d / 2);
+      addWallColliders(spec, doorW / 2, -d / 2, w / 2, -d / 2);
+      const [cx, cz] = toWorld(spec, 0.55, 0.07);
+      const cache = spec.cache ? { x: cx, y: floorY + 0.08, z: cz, amount: spec.cache } : null;
+      if (cache) arrowCaches.push(cache);
+      const house = { spec, group: g, floorY, cache };
+      houses.push(house);
+      return house;
+    }
+    function findOpenSpot(ax, az, searchR, minClear, rng) {
+      let best = null;
+      for (let i = 0; i < 420; i++) {
+        const rr = Math.sqrt(rng()) * searchR;
+        const a = rng() * TAU;
+        const x = ax + Math.cos(a) * rr, z = az + Math.sin(a) * rr;
+        if (Math.hypot(x, z) > PLAY_RADIUS - 7) continue;
+        if (Math.hypot(x - WATER.x, z - WATER.z) < WATER.radius + 4) continue;
+        if (distanceToPaths(x, z) < 1.4) continue;
+        if (world2.colliders.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + minClear)) continue;
+        let hmin = Infinity, hmax = -Infinity;
+        for (const [ox, oz] of [[0, 0], [2, 2], [-2, 2], [2, -2], [-2, -2]]) {
+          const h = terrainHeight(x + ox, z + oz);
+          hmin = Math.min(hmin, h);
+          hmax = Math.max(hmax, h);
+        }
+        if (hmax - hmin > 0.8) continue;
+        best = { x, z, floorY: hmax + 0.07 };
+        break;
+      }
+      return best;
+    }
+    const groundAnchors = [
+      [7, 31],
+      [-17, 16],
+      [24, -19],
+      [-8, -21]
+    ];
+    let hseed = 811;
+    groundAnchors.forEach(([ax, az], i) => {
+      const rng = mulberry32(++hseed * 197);
+      const spot = findOpenSpot(ax, az, 9.5, 3, rng);
+      if (!spot) {
+        console.warn("[vertical] sem lugar limpo para cabana", i);
+        return;
+      }
+      clearInstances([world2.grass, world2.bushes], spot.x, spot.z, 3.1);
+      const rot = Math.atan2(spot.x, spot.z - 38);
+      const spec = {
+        x: spot.x,
+        z: spot.z,
+        rot,
+        floorY: spot.floorY,
+        cache: i < 4 ? 4 : 0,
+        // uma cabana habitada (guarda ancorado na porta); as outras estão vazias
+        occupied: i === 2
+      };
+      const house = buildCabin(spec);
+      houses.push;
+      if (spec.occupied) {
+        const [ix, iz] = toWorld(spec, 0.15, -0.2);
+        enemySpawns.push({
+          x: ix,
+          z: iz,
+          y: spot.floorY,
+          anchored: true,
+          level: 1,
+          yaw: rot + Math.PI,
+          type: "house",
+          house: "ground",
+          name: "Guarda do Comando"
+        });
+      }
+    });
+    function addBridgeSurface(ax, az, ay, bx, bz, by, halfW, opts = {}) {
+      surfaceList.push({ kind: "bridge", ax, az, bx, bz, yA: ay, yB: by, halfW });
+      const len = Math.hypot(bx - ax, bz - az);
+      const n = Math.max(3, Math.ceil(len / 0.48));
+      const yaw = Math.atan2(bx - ax, bz - az);
+      for (let i = 0; i < n; i++) {
+        const t0 = (i + 0.5) / n;
+        const px2 = ax + (bx - ax) * t0, pz2 = az + (bz - az) * t0;
+        const py2 = ay + (by - ay) * t0;
+        _q.setFromEuler(new Euler(0, yaw, 0));
+        _m2.compose(new Vector3(px2, py2 - 0.065, pz2), _q, _s.set(halfW * 2, 0.13, len / n * 0.94));
+        bridgeMats.push(_m2.clone());
+      }
+      const side = halfW - 0.08;
+      const nx = Math.cos(yaw), nz = -Math.sin(yaw);
+      for (const sign of [-1, 1]) {
+        for (let i = 0; i <= Math.floor(len / 2.5); i++) {
+          const t = i / Math.max(1, Math.floor(len / 2.5));
+          const px2 = ax + (bx - ax) * t + nx * side * sign;
+          const pz2 = az + (bz - az) * t + nz * side * sign;
+          const py2 = ay + (by - ay) * t;
+          put(scene2, new CylinderGeometry(0.04, 0.05, 0.95, 4), MAT.woodDark, px2, py2 + 0.48, pz2);
+        }
+        const pts = [];
+        for (let i = 0; i <= 6; i++) {
+          const t = i / 6;
+          const px2 = ax + (bx - ax) * t + nx * side * sign;
+          const pz2 = az + (bz - az) * t + nz * side * sign;
+          const py2 = ay + (by - ay) * t + 0.92 - Math.sin(Math.PI * t) * (opts.ropeSag ?? 0.2);
+          pts.push(new Vector3(px2, py2, pz2));
+        }
+        const curve = new CatmullRomCurve3(pts, false, "centripetal");
+        put(scene2, new TubeGeometry(curve, 12, 0.035, 4, false), MAT.woodDark, 0, 0, 0, 0, 0, 0, false);
+      }
+      return len;
+    }
+    function addLookout(l) {
+      const s = byId[l.tree];
+      const y = s.deckYs[l.level - 1];
+      const a = l.angle;
+      const ax = s.x + Math.cos(a) * (s.deckR - 0.04);
+      const az = s.z + Math.sin(a) * (s.deckR - 0.04);
+      const bx = s.x + Math.cos(a) * (s.deckR + l.radius + 0.25);
+      const bz = s.z + Math.sin(a) * (s.deckR + l.radius + 0.25);
+      addBridgeSurface(ax, az, y, bx, bz, y, 0.82, { ropeSag: 0.13 });
+      surfaceList.push({ kind: "circle", x: bx, z: bz, r: l.radius, y });
+      const deck = put(scene2, new CylinderGeometry(l.radius, l.radius * 0.94, 0.24, 14), MAT.wood, bx, y - 0.12, bz);
+      deck.receiveShadow = true;
+      for (let i = 0; i < 12; i++) {
+        const pa = i / 12 * TAU;
+        const px2 = bx + Math.cos(pa) * (l.radius - 0.15), pz2 = bz + Math.sin(pa) * (l.radius - 0.15);
+        put(scene2, new CylinderGeometry(0.04, 0.05, 0.9, 4), MAT.woodDark, px2, y + 0.45, pz2);
+      }
+      const ring = put(scene2, new TorusGeometry(l.radius - 0.15, 0.05, 4, 20), MAT.woodDark, bx, y + 0.9, bz, Math.PI / 2, 0, 0);
+      ring.castShadow = false;
+      const benchAng = a + Math.PI * 0.72;
+      put(scene2, new BoxGeometry(0.85, 0.09, 0.27), MAT.woodLight, bx + Math.cos(benchAng) * 0.55, y + 0.3, bz + Math.sin(benchAng) * 0.55, 0, -benchAng, 0);
+      const lx2 = bx + Math.cos(a) * 0.45, lz2 = bz + Math.sin(a) * 0.45;
+      put(scene2, new CylinderGeometry(0.03, 0.05, 1.35, 5), MAT.woodDark, lx2, y + 0.67, lz2);
+      put(scene2, new OctahedronGeometry(0.13, 0), MAT.flame, lx2, y + 1.35, lz2, 0, 0, 0, false);
+      l.x = bx;
+      l.z = bz;
+      l.y = y;
+      return l;
+    }
+    for (const l of lookouts) addLookout(l);
+    {
+      const lvl = 3, y1 = central.deckYs[lvl - 1], y2 = east.deckYs[lvl - 1];
+      const ang = bridgeCD;
+      const ax = central.x + Math.cos(ang) * central.deckR;
+      const az = central.z + Math.sin(ang) * central.deckR;
+      const bx = east.x - Math.cos(ang) * east.deckR;
+      const bz = east.z - Math.sin(ang) * east.deckR;
+      addBridgeSurface(ax, az, y1, bx, bz, y2, 1, { ropeSag: 0.38 });
+    }
+    function buildTreehouse(treeId, cabinSpec) {
+      const t = byId[treeId];
+      const l = lookouts.find((q) => q.tree === treeId && q.label === "treehouseSite");
+      const y = l.y;
+      const bx = l.x, bz = l.z;
+      put(scene2, new CylinderGeometry(2.75, 2.6, 0.26, 18), MAT.wood, bx, y - 0.118, bz);
+      surfaceList.push({ kind: "circle", x: bx, z: bz, r: 2.75, y });
+      const rot = Math.atan2(t.x - bx, t.z - bz) + Math.PI;
+      const spec = { x: bx, z: bz, rot, floorY: y, w: 2.85, d: 2.85, wh: 2.35, addFloorSurface: false, ...cabinSpec };
+      const h = buildCabin(spec);
+      put(scene2, new TorusGeometry(2.7, 0.07, 4, 20), MAT.woodDark, bx, y + 0.8, bz, Math.PI / 2, 0, 0);
+      return h;
+    }
+    const nwHouse = buildTreehouse("nw", { cache: 4, occupied: true });
+    const seHouse = buildTreehouse("se", { cache: 4, occupied: true });
+    function addEnemy(treeId, level, angleOffset, opts = {}) {
+      const t = byId[treeId];
+      const y = t.deckYs[level - 1];
+      const a = t.a0 + angleOffset;
+      const r = t.deckR - 1.45;
+      enemySpawns.push({
+        x: t.x + Math.cos(a) * r,
+        z: t.z + Math.sin(a) * r,
+        y,
+        anchored: true,
+        level,
+        yaw: Math.PI / 2 - a,
+        type: "tree",
+        name: opts.name || "Arqueiro da copa"
+      });
+    }
+    addEnemy("central", 1, 2.25);
+    addEnemy("central", 2, -1.7);
+    addEnemy("central", 3, 2.2);
+    addEnemy("central", 4, 1.9, { name: "Guarda do posto" });
+    addEnemy("central", 4, -2.25, { name: "Guarda do posto" });
+    addEnemy("central", 5, -1.9, { name: "Capit\xE3o da \xC1rvore" });
+    addEnemy("east", 2, 1.8);
+    addEnemy("east", 3, -1.65);
+    addEnemy("sw", 2, 2);
+    addEnemy("sw", 3, -2.1);
+    addEnemy("nw", 2, 1.85);
+    addEnemy("se", 2, 1.9);
+    for (const [treeId, house] of [["nw", nwHouse], ["se", seHouse]]) {
+      const spec = house.spec;
+      const [ix, iz] = toWorld(spec, 0.1, -0.25);
+      enemySpawns.push({
+        x: ix,
+        z: iz,
+        y: house.floorY,
+        anchored: true,
+        level: 2,
+        yaw: spec.rot + Math.PI,
+        type: "house",
+        house: "tree",
+        name: "Morador armado"
+      });
+    }
+    let gliderDeck = lookouts.find((l) => l.label === "glider");
+    const launchAngle = gliderDeck.angle;
+    const topY = central.topY;
+    const launchR = central.deckR + gliderDeck.radius + 1.15;
+    const lx = central.x + Math.cos(launchAngle) * launchR;
+    const lz = central.z + Math.sin(launchAngle) * launchR;
+    surfaceList.push({ kind: "circle", x: lx, z: lz, r: 1.45, y: topY });
+    put(scene2, new CylinderGeometry(1.45, 1.3, 0.24, 14), MAT.woodDark, lx, topY - 0.12, lz);
+    put(scene2, new BoxGeometry(3.6, 0.13, 1.4), MAT.wood, central.x + Math.cos(launchAngle) * (central.deckR + 1.2), topY - 0.065, central.z + Math.sin(launchAngle) * (central.deckR + 1.2), 0, -launchAngle, 0);
+    surfaceList.push({
+      kind: "bridge",
+      ax: central.x + Math.cos(launchAngle) * central.deckR,
+      az: central.z + Math.sin(launchAngle) * central.deckR,
+      bx: lx,
+      bz: lz,
+      yA: topY,
+      yB: topY,
+      halfW: 0.92
+    });
+    for (let i = 0; i < 6; i++) {
+      const pa = i / 6 * TAU;
+      put(scene2, new CylinderGeometry(0.045, 0.055, 0.85, 4), MAT.woodDark, lx + Math.cos(pa) * 1.3, topY + 0.42, lz + Math.sin(pa) * 1.3);
+    }
+    function makeGlider() {
+      const g = new Group();
+      const wingGeo = new BufferGeometry();
+      const pts = [
+        0,
+        0,
+        1.35,
+        -2.15,
+        0.22,
+        -0.75,
+        0,
+        0,
+        -1.15,
+        0,
+        0,
+        1.35,
+        0,
+        0,
+        -1.15,
+        2.15,
+        0.22,
+        -0.75
+      ];
+      wingGeo.setAttribute("position", new Float32BufferAttribute(pts, 3));
+      wingGeo.computeVertexNormals();
+      put(g, wingGeo, MAT.cloth, 0, 0, 0);
+      for (const x of [-1, 1]) {
+        beam(g, new Vector3(0, 0, 1.35), new Vector3(x * 2.15, 0.22, -0.75), 0.035, 0.045, MAT.woodDark, 5);
+      }
+      beam(g, new Vector3(0, 0, 1.35), new Vector3(0, 0, -1.15), 0.055, 0.06, MAT.woodDark, 5);
+      beam(g, new Vector3(-0.62, -1.04, 0), new Vector3(0.62, -1.04, 0), 0.04, 0.04, MAT.woodDark, 5);
+      beam(g, new Vector3(-0.36, 0, 0.1), new Vector3(-0.55, -1.04, 0), 0.018, 0.018, MAT.cream, 4);
+      beam(g, new Vector3(0.36, 0, 0.1), new Vector3(0.55, -1.04, 0), 0.018, 0.018, MAT.cream, 4);
+      put(g, new PlaneGeometry(0.26, 0.7), MAT.clothDark, 0.55, 0.22, -0.28, 0.3, 0.4, 0.25);
+      return g;
+    }
+    const launchYaw = Math.PI / 2 - launchAngle;
+    const gliderGroup = makeGlider();
+    gliderGroup.position.set(lx, topY + 1.9, lz);
+    gliderGroup.rotation.y = launchYaw;
+    scene2.add(gliderGroup);
+    const glider = {
+      group: gliderGroup,
+      dock: { x: lx, y: topY, z: lz, yaw: launchYaw },
+      topY,
+      launchAngle,
+      launchYaw,
+      radius: 1.45,
+      available: true,
+      reset() {
+        this.available = true;
+        gliderGroup.visible = true;
+        gliderGroup.position.set(lx, topY + 1.9, lz);
+        gliderGroup.rotation.set(0, launchYaw, 0);
+        gliderGroup.scale.set(1, 1, 1);
+      }
+    };
+    put(scene2, new BoxGeometry(0.9, 0.08, 0.14), MAT.cream, lx - 0.5, topY + 2.5, lz + 0.6, 0, launchAngle, 0.1);
+    const unitBox = new BoxGeometry(1, 1, 1);
+    if (stepMats.length) {
+      const im = new InstancedMesh(unitBox, MAT.wood, stepMats.length);
+      for (let i = 0; i < stepMats.length; i++) {
+        im.setMatrixAt(i, stepMats[i]);
+        im.setColorAt(i, new Color(stepCols[i]));
+      }
+      im.castShadow = true;
+      im.receiveShadow = true;
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      scene2.add(im);
+    }
+    if (postMats.length) {
+      const im = new InstancedMesh(unitBox, MAT.woodDark, postMats.length);
+      for (let i = 0; i < postMats.length; i++) im.setMatrixAt(i, postMats[i]);
+      im.castShadow = true;
+      im.receiveShadow = true;
+      im.instanceMatrix.needsUpdate = true;
+      scene2.add(im);
+    }
+    if (bridgeMats.length) {
+      const im = new InstancedMesh(unitBox, MAT.woodLight, bridgeMats.length);
+      for (let i = 0; i < bridgeMats.length; i++) {
+        im.setMatrixAt(i, bridgeMats[i]);
+        im.setColorAt(i, new Color(i % 2 ? 15785924 : 14731944));
+      }
+      im.castShadow = true;
+      im.receiveShadow = true;
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      scene2.add(im);
+    }
+    if (leafMats.length) {
+      const leafGeo2 = new IcosahedronGeometry(1, 1);
+      const im = new InstancedMesh(leafGeo2, MAT.leaf, leafMats.length);
+      for (let i = 0; i < leafMats.length; i++) {
+        im.setMatrixAt(i, leafMats[i]);
+        im.setColorAt(i, new Color(leafCols[i]));
+      }
+      im.castShadow = true;
+      im.receiveShadow = true;
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      scene2.add(im);
+    }
+    function resetForNewRun() {
+      glider.reset();
+    }
+    function updateWorld(dt, time) {
+      for (const f of flickerLights) {
+        f.light.intensity = f.base * (0.84 + Math.sin(time * 5.3 + f.phase) * 0.08 + Math.sin(time * 9.1 + f.phase * 2) * 0.09);
+      }
+    }
+    return {
+      surfaces: surfaceList,
+      enemySpawns,
+      arrowCaches,
+      houses,
+      trees,
+      lookouts,
+      glider,
+      reset: resetForNewRun,
+      update(dt, time) {
+        updateWorld(dt, time);
+      }
+    };
+  }
+
   // node_modules/three/examples/jsm/utils/SkeletonUtils.js
   function clone(source) {
     const sourceLookup = /* @__PURE__ */ new Map();
@@ -36562,6 +37566,10 @@ void main() {
       once = true;
       timeScale = p.faintTimeScale || 1.6;
       fade = 0.1;
+    } else if (p.gliding) {
+      name = "standing idle 02 looking";
+      timeScale = 0.6;
+      fade = 0.3;
     } else if (p.dash) {
       name = "standing dive forward";
       once = true;
@@ -36926,6 +37934,13 @@ void main() {
     faint() {
       this.noise({ dur: 0.3, vol: 0.16, freq: 250, q: 0.7 });
       this.tone({ freq: 160, end: 55, type: "sawtooth", dur: 0.4, vol: 0.16 });
+    }
+    pickupArrow() {
+      this.tone({ freq: 660, end: 990, type: "triangle", dur: 0.09, vol: 0.12 });
+      this.tone({ freq: 1320, end: 1320, type: "sine", dur: 0.06, vol: 0.07, delay: 0.07 });
+    }
+    empty() {
+      this.tone({ freq: 170, end: 130, type: "square", dur: 0.05, vol: 0.06 });
     }
     win() {
       const notes = [523, 659, 784, 1047];
@@ -39753,7 +40768,29 @@ void main() {
     renderer.render(postScene, postCamera);
   }
   var world = createWorld(scene);
+  var verticalWorld = createVerticalWorld(scene, world);
+  if (scene.fog) {
+    scene.fog.near = 28;
+    scene.fog.far = 140;
+  }
   var audio = new AudioEngine();
+  var STEP_UP_HEIGHT = 0.62;
+  var STEP_DOWN_HEIGHT = 0.9;
+  function supportHeightAt(x, z, maxY) {
+    let best = playerGroundHeight(x, z);
+    const sy = highestSurfaceAt(verticalWorld.surfaces, x, z, maxY);
+    if (sy > best) best = sy;
+    return best;
+  }
+  function colliderActiveAtY(c, y) {
+    if (c.y0 === void 0 || c.y1 === void 0) {
+      const g = terrainHeight(c.x, c.z);
+      const lo = c.y0 === void 0 ? g - 3 : c.y0;
+      const hi = c.y1 === void 0 ? g + (c.r > 1.2 ? 18 : 4.8) : c.y1;
+      return y >= lo && y <= hi;
+    }
+    return y >= c.y0 && y <= c.y1;
+  }
   var state = {
     mode: "menu",
     time: 0,
@@ -39793,6 +40830,7 @@ void main() {
   var player = null;
   var arrows = [];
   var particles = [];
+  var arrowPickups = [];
   var ARROW_GEO = (() => {
     const shaft = new CylinderGeometry(0.02, 0.02, 0.7, 5);
     const tip = new ConeGeometry(0.05, 0.16, 4);
@@ -39851,6 +40889,76 @@ void main() {
     const line = new Line(geo, mat);
     line.frustumCulled = false;
     return { line, pos, N, history: [] };
+  }
+  var PICKUP_HALO_GEO = new RingGeometry(0.36, 0.5, 18);
+  var PICKUP_HALO_MAT = new MeshBasicMaterial({ color: 16765557, transparent: true, opacity: 0.55, side: DoubleSide, depthWrite: false });
+  function dropArrowPickup(x, floorY, z, amount = 1, source = "enemy") {
+    const y = supportHeightAt(x, z, floorY + 0.45);
+    const g = new Group();
+    g.position.set(x, y + 0.05, z);
+    const shown = Math.min(4, Math.max(1, amount));
+    for (let i = 0; i < shown; i++) {
+      const a = createArrowMesh("player");
+      a.rotation.y = i / shown * Math.PI * 2 + 0.4;
+      a.rotation.x = -0.08;
+      a.position.x = Math.sin(a.rotation.y) * 0.12;
+      a.position.z = Math.cos(a.rotation.y) * 0.12;
+      a.scale.setScalar(amount > 1 ? 1.05 : 1.25);
+      g.add(a);
+    }
+    const halo = new Mesh(PICKUP_HALO_GEO, PICKUP_HALO_MAT);
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.y = -0.01;
+    g.add(halo);
+    const glint = new Mesh(new OctahedronGeometry(0.085, 0), new MeshBasicMaterial({ color: 16770720 }));
+    glint.position.y = 0.22;
+    g.add(glint);
+    g.userData.halo = halo;
+    g.userData.glint = glint;
+    scene.add(g);
+    arrowPickups.push({
+      group: g,
+      x,
+      z,
+      baseY: y + 0.05,
+      amount,
+      source,
+      phase: Math.random() * Math.PI * 2,
+      age: 0
+    });
+  }
+  function removeArrowPickup(i) {
+    const p = arrowPickups[i];
+    scene.remove(p.group);
+    arrowPickups.splice(i, 1);
+  }
+  function clearArrowPickups() {
+    for (let i = arrowPickups.length - 1; i >= 0; i--) removeArrowPickup(i);
+  }
+  function updateArrowPickups(dt, time) {
+    for (let i = arrowPickups.length - 1; i >= 0; i--) {
+      const p = arrowPickups[i];
+      p.age += dt;
+      p.group.rotation.y += dt * 0.7;
+      p.group.position.y = p.baseY + Math.sin(time * 2.1 + p.phase) * 0.055;
+      const halo = p.group.userData.halo;
+      if (halo) halo.scale.setScalar(0.92 + Math.sin(time * 3 + p.phase) * 0.1);
+      const glint = p.group.userData.glint;
+      if (glint) {
+        glint.position.y = 0.22 + Math.sin(time * 2.6 + p.phase) * 0.035;
+        glint.rotation.y += dt * 2;
+      }
+      if (!player || player.dead) continue;
+      const dx = p.x - player.pos.x, dz = p.z - player.pos.z;
+      const dy = p.baseY - player.pos.y;
+      if (dx * dx + dz * dz < 1.22 * 1.22 && Math.abs(dy) < 1.85) {
+        player.arrows += p.amount;
+        audio.pickupArrow();
+        spawnBurst(new Vector3(p.x, p.baseY + 0.2, p.z), [16769178, 16774080, 14133582], 7, { speed: 1.8, gravity: -3.5, life: 0.45 });
+        hudState.ammoFlashAt = performance.now();
+        removeArrowPickup(i);
+      }
+    }
   }
   function spawnArrow(owner, origin, dir, speed, gravity, damage, source) {
     const mesh = createArrowMesh(owner);
@@ -40038,6 +41146,10 @@ void main() {
       this.deathTimeScale = 1.9;
       this.faintClip = "standing death forward 01";
       this.faintTimeScale = 1.6;
+      this.arrows = 8;
+      this.gliding = false;
+      this.glideSpeed = 9;
+      this.glideT = 0;
       this.reset();
     }
     reset() {
@@ -40082,6 +41194,10 @@ void main() {
       this.deathTimeScale = 1.8;
       this.faintClip = "standing death forward 01";
       this.faintTimeScale = 1.6;
+      this.arrows = 8;
+      this.gliding = false;
+      this.glideSpeed = 9;
+      this.glideT = 0;
       this.rig.root.visible = true;
       this.rig.visual.rotation.set(0, 0, 0);
       this.rig.visual.position.set(0, 0, 0);
@@ -40092,7 +41208,7 @@ void main() {
     update(dt, realDt, time) {
       if (this.dead) {
         this.deathT += dt;
-        this.pos.y = playerGroundHeight(this.pos.x, this.pos.z);
+        this.pos.y = supportHeightAt(this.pos.x, this.pos.z, this.pos.y + 0.05);
         if (this.rig.kind === "glb") {
           animateArcher(this.rig, {
             dead: true,
@@ -40129,6 +41245,10 @@ void main() {
         }
         this.rig.root.position.copy(this.pos);
         this.rig.root.rotation.y = this.yaw;
+        return;
+      }
+      if (this.gliding) {
+        this.updateGlide(dt, realDt, time);
         return;
       }
       const control = state.endTimer <= 0 && state.mode === "playing" && !killCam;
@@ -40187,7 +41307,7 @@ void main() {
       if (!this.grounded) {
         this.velY -= 22 * dt;
         this.pos.y += this.velY * dt;
-        const ground = playerGroundHeight(this.pos.x, this.pos.z);
+        const ground = supportHeightAt(this.pos.x, this.pos.z, this.pos.y + 0.05);
         if (this.pos.y <= ground) {
           this.pos.y = ground;
           this.grounded = true;
@@ -40196,7 +41316,14 @@ void main() {
           audio.landing("grass", 0.6);
         }
       } else {
-        this.pos.y = playerGroundHeight(this.pos.x, this.pos.z);
+        const ground = supportHeightAt(this.pos.x, this.pos.z, this.pos.y + STEP_UP_HEIGHT);
+        if (ground < this.pos.y - STEP_DOWN_HEIGHT) {
+          this.grounded = false;
+          this.velY = 0;
+          this.landTimer = 0;
+        } else {
+          this.pos.y = ground;
+        }
       }
       if (this.dashTimer > 0) this.yaw = dampAngle(this.yaw, Math.atan2(this.dashVel.x, this.dashVel.y), 20, dt);
       else this.yaw = dampAngle(this.yaw, camYaw, 14, dt);
@@ -40260,6 +41387,88 @@ void main() {
       this.rig.root.position.copy(this.pos);
       this.rig.root.rotation.y = this.yaw;
     }
+    // ---- Planador ----------------------------------------------------------
+    startGlide() {
+      const gd = verticalWorld.glider;
+      if (!gd.available || this.dead || this.fainted) return;
+      gd.available = false;
+      this.gliding = true;
+      this.glideT = 0;
+      this.glideSpeed = 9;
+      this.pos.y += 0.38;
+      this.velY = 0.55;
+      this.grounded = false;
+      this.charging = false;
+      this.charge = 0;
+      this.holdTime = 0;
+      this.crouching = false;
+      this.dashTimer = 0;
+      this.moveLocalX = 0;
+      this.moveLocalZ = 0;
+      this.yaw = gd.launchYaw;
+      camYaw = gd.launchYaw;
+      camPitch = clamp2(camPitch, 0.03, 0.28);
+      gd.group.visible = true;
+      audio.jump();
+    }
+    endGlide(landed = false) {
+      this.gliding = false;
+      this.grounded = landed;
+      this.velY = 0;
+      this.glideT = 0;
+      this.rig.visual.rotation.x = 0;
+      this.rig.visual.rotation.z = 0;
+      verticalWorld.glider.group.visible = false;
+      if (landed) {
+        this.landTimer = 0.7;
+        audio.landing("grass", 0.45);
+      }
+    }
+    updateGlide(dt, realDt, time) {
+      this.glideT += dt;
+      this.invuln = Math.max(0, this.invuln - dt);
+      this.flash = Math.max(0, this.flash - dt * 3.2);
+      if (this.flash > 0) flashCharacter(this.rig, this.flash);
+      if (keys.has("KeyA")) camYaw += 1.15 * dt;
+      if (keys.has("KeyD")) camYaw -= 1.15 * dt;
+      this.yaw = dampAngle(this.yaw, camYaw, 2, dt);
+      let targetSpeed = 8.6;
+      if (keys.has("KeyW")) targetSpeed = 11.8;
+      else if (keys.has("KeyS")) targetSpeed = 6.2;
+      this.glideSpeed = damp2(this.glideSpeed, targetSpeed, 1.5, dt);
+      const step = this.glideSpeed * dt;
+      this.pos.x += Math.sin(this.yaw) * step;
+      this.pos.z += Math.cos(this.yaw) * step;
+      const rr = Math.hypot(this.pos.x, this.pos.z);
+      if (rr > PLAY_RADIUS - 1.6) {
+        this.pos.x *= (PLAY_RADIUS - 1.6) / rr;
+        this.pos.z *= (PLAY_RADIUS - 1.6) / rr;
+        this.glideSpeed *= 0.9;
+      }
+      resolvePlayer(this.pos);
+      this.velY = damp2(this.velY, -0.92, 1.4, dt);
+      this.pos.y += this.velY * dt;
+      this.rig.visual.rotation.x = 0.12;
+      this.rig.visual.rotation.z = clamp2(angleDelta(this.yaw, camYaw) * -0.55, -0.28, 0.28);
+      const ground = supportHeightAt(this.pos.x, this.pos.z, this.pos.y + 0.25);
+      if (this.glideT > 0.32 && this.pos.y <= ground + 0.04) {
+        this.pos.y = ground;
+        this.endGlide(true);
+        return;
+      }
+      animateArcher(this.rig, {
+        gliding: true,
+        grounded: false,
+        time,
+        dt
+      });
+      this.rig.root.position.copy(this.pos);
+      this.rig.root.rotation.y = this.yaw;
+      const gg = verticalWorld.glider.group;
+      gg.position.set(this.pos.x, this.pos.y + 2.25, this.pos.z);
+      gg.rotation.set(0, this.yaw, this.rig.visual.rotation.z * 0.6);
+      gg.visible = true;
+    }
     bowWorldPosition(out) {
       this.rig.root.updateMatrixWorld(true);
       return this.rig.bow.getWorldPosition(out);
@@ -40277,6 +41486,7 @@ void main() {
       updateHearts(this.health);
       flashPortrait();
       if (this.health <= 0) {
+        if (this.gliding) this.endGlide(false);
         this.dead = true;
         this.deathT = 0;
         this.deathClip = Math.random() < 0.5 ? "standing death forward 01" : "standing death backward 01";
@@ -40328,6 +41538,7 @@ void main() {
   };
   function resolvePlayer(pos) {
     for (const c of world.colliders) {
+      if (!colliderActiveAtY(c, pos.y)) continue;
       const dx = pos.x - c.x;
       const dz = pos.z - c.z;
       const min = PLAYER_RADIUS + c.r;
@@ -40341,6 +41552,7 @@ void main() {
     }
     for (const e of enemies) {
       if (!e.alive) continue;
+      if (Math.abs(e.pos.y - pos.y) > 1.9) continue;
       const dx = pos.x - e.pos.x;
       const dz = pos.z - e.pos.z;
       const min = PLAYER_RADIUS + 0.5;
@@ -40435,6 +41647,8 @@ void main() {
     for (const c of world.colliders) {
       const t = ((c.x - ax) * dx + (c.z - az) * dz) / (len * len);
       if (t <= 0.02 || t >= 0.98) continue;
+      const ly = e.pos.y + 1.6 + (player.pos.y + (player.crouching ? 0.95 : 1.25) - (e.pos.y + 1.6)) * t;
+      if (!colliderActiveAtY(c, ly)) continue;
       const px2 = ax + dx * t, pz2 = az + dz * t;
       if (Math.hypot(px2 - c.x, pz2 - c.z) < c.r * 0.9) return false;
     }
@@ -40457,7 +41671,7 @@ void main() {
     return enemyHasLineOfSight(e);
   }
   function updateVisionCone(e, active) {
-    if (!active || e.alerted || killCam || !player.crouching) {
+    if (!active || e.alerted || killCam || !player.crouching || e.anchored) {
       e.visionCone.visible = false;
       return;
     }
@@ -40474,7 +41688,7 @@ void main() {
       const pz2 = e.pos.z + Math.cos(a) * range;
       const j = (i + 1) * 3;
       arr[j] = px2;
-      arr[j + 1] = terrainHeight(px2, pz2) + 0.18;
+      arr[j + 1] = e.anchored ? e.pos.y + 0.18 : terrainHeight(px2, pz2) + 0.18;
       arr[j + 2] = pz2;
     }
     e.visionCone.geometry.attributes.position.needsUpdate = true;
@@ -40497,7 +41711,13 @@ void main() {
   var Archer = class {
     constructor(spawn, index) {
       this.index = index;
-      this.home = new Vector3(spawn.x, 0, spawn.z);
+      const homeY = spawn.y !== void 0 ? spawn.y : terrainHeight(spawn.x, spawn.z);
+      this.home = new Vector3(spawn.x, homeY, spawn.z);
+      this.anchored = !!spawn.anchored;
+      this.level = spawn.level || 0;
+      this.homeYaw = spawn.yaw !== void 0 ? spawn.yaw : null;
+      this.aggression = 1 + Math.min(2, this.level) * 0.13;
+      this.spawnKind = spawn.type || "ground";
       this.rig = createArcher({ enemy: true });
       scene.add(this.rig.root);
       this.pos = new Vector3();
@@ -40537,7 +41757,7 @@ void main() {
       this.reset();
     }
     reset() {
-      this.pos.set(this.home.x, terrainHeight(this.home.x, this.home.z), this.home.z);
+      this.pos.set(this.home.x, this.home.y, this.home.z);
       this.alive = true;
       this.alerted = false;
       this.hp = 100;
@@ -40554,7 +41774,7 @@ void main() {
       this.deathTimeScale = 1.8;
       this.deathT = 0;
       this.knock.set(0, 0);
-      this.yaw = Math.random() * Math.PI * 2;
+      this.yaw = this.anchored && this.homeYaw !== null ? this.homeYaw : Math.random() * Math.PI * 2;
       this.rig.root.visible = true;
       this.rig.root.position.copy(this.pos);
       this.rig.root.rotation.y = this.yaw;
@@ -40616,6 +41836,13 @@ void main() {
       state.kills++;
       audio.kill();
       spawnLeafBurst(new Vector3(point.x, this.pos.y + 1.3, point.z));
+      dropArrowPickup(
+        this.pos.x + Math.cos(this.yaw + 1.2) * 0.45,
+        this.pos.y,
+        this.pos.z + Math.sin(this.yaw + 1.2) * 0.45,
+        1,
+        "enemy"
+      );
       updateHUD();
       if (state.kills >= enemies.length) triggerWin();
     }
@@ -40677,6 +41904,9 @@ void main() {
           this.idleTimer = Math.min(this.idleTimer, 0.8);
         }
         this.yaw = dampAngle(this.yaw, Math.atan2(tdx, tdz), 8, dt);
+        if (this.anchored) {
+          this.yaw = this.homeYaw + Math.sin(time * 0.45 + this.index * 1.3) * 0.55;
+        }
       } else {
         this.yaw = dampAngle(this.yaw, toPlayerYaw, 12, dt);
         const distHome = Math.hypot(this.pos.x - this.home.x, this.pos.z - this.home.z);
@@ -40717,29 +41947,37 @@ void main() {
             if (this.cooldown <= 0 && horiz < 38 && !player.dead) {
               this.drawing = true;
               this.draw = 0;
-              this.drawDuration = clamp2(1.45 - horiz * 8e-3, 1, 1.5);
+              this.drawDuration = clamp2(1.45 - horiz * 8e-3, 1, 1.5) / this.aggression;
             }
           }
         }
       }
-      const prevX = this.pos.x;
-      const prevZ = this.pos.z;
-      if (this.knock.lengthSq() > 0.02) {
-        this.pos.x += this.knock.x * dt;
-        this.pos.z += this.knock.y * dt;
-        this.knock.multiplyScalar(Math.exp(-6 * dt));
-        if (this.knock.lengthSq() < 0.04) this.knock.set(0, 0);
+      if (this.anchored) {
+        this.pos.set(this.home.x, this.home.y, this.home.z);
+        this.knock.set(0, 0);
+        speed = 0;
+        moveX = 0;
+        moveZ = 0;
       } else {
-        this.pos.x += moveX * speed * dt;
-        this.pos.z += moveZ * speed * dt;
+        const prevX = this.pos.x;
+        const prevZ = this.pos.z;
+        if (this.knock.lengthSq() > 0.02) {
+          this.pos.x += this.knock.x * dt;
+          this.pos.z += this.knock.y * dt;
+          this.knock.multiplyScalar(Math.exp(-6 * dt));
+          if (this.knock.lengthSq() < 0.04) this.knock.set(0, 0);
+        } else {
+          this.pos.x += moveX * speed * dt;
+          this.pos.z += moveZ * speed * dt;
+        }
+        resolveEnemy(this, prevX, prevZ);
+        const r = Math.hypot(this.pos.x, this.pos.z);
+        if (r > PLAY_RADIUS) {
+          this.pos.x *= PLAY_RADIUS / r;
+          this.pos.z *= PLAY_RADIUS / r;
+        }
+        this.pos.y = terrainHeight(this.pos.x, this.pos.z);
       }
-      resolveEnemy(this, prevX, prevZ);
-      const r = Math.hypot(this.pos.x, this.pos.z);
-      if (r > PLAY_RADIUS) {
-        this.pos.x *= PLAY_RADIUS / r;
-        this.pos.z *= PLAY_RADIUS / r;
-      }
-      this.pos.y = terrainHeight(this.pos.x, this.pos.z);
       this.speed = speed;
       this.moveAmount = clamp2(speed / 3, 0, 1);
       if (speed > 0.4) this.walkPhase += dt * (4 + speed * 1.4);
@@ -40814,7 +42052,7 @@ void main() {
       this.drawing = false;
       this.draw = 0;
       this.recoilTimer = 0.7;
-      this.cooldown = 1.3 + Math.random() * 1.1;
+      this.cooldown = (1.3 + Math.random() * 1.1) / this.aggression;
     }
   };
   function resolveEnemy(e, prevX, prevZ) {
@@ -40823,6 +42061,7 @@ void main() {
       e.pos.z = prevZ;
     }
     for (const c of world.colliders) {
+      if (!colliderActiveAtY(c, e.pos.y)) continue;
       const dx = e.pos.x - c.x;
       const dz = e.pos.z - c.z;
       const min = 0.45 + c.r;
@@ -40836,6 +42075,7 @@ void main() {
     }
     for (const other of enemies) {
       if (other === e || !other.alive) continue;
+      if (Math.abs(e.pos.y - other.pos.y) > 1.9) continue;
       const dx = e.pos.x - other.pos.x;
       const dz = e.pos.z - other.pos.z;
       const min = 0.9;
@@ -40851,7 +42091,7 @@ void main() {
     const pdz = e.pos.z - player.pos.z;
     const pmin = 0.95;
     const pd2 = pdx * pdx + pdz * pdz;
-    if (pd2 < pmin * pmin) {
+    if (Math.abs(e.pos.y - player.pos.y) <= 1.9 && pd2 < pmin * pmin) {
       const d = Math.sqrt(pd2) || 1e-3;
       const push = (pmin - d) / d;
       e.pos.x += pdx * push;
@@ -40867,14 +42107,15 @@ void main() {
       camPitch = debugCam.pitch;
       camDist = debugCam.dist;
     }
-    const target = new Vector3(player.pos.x, player.pos.y + 1.55, player.pos.z);
+    const gl = player.gliding;
+    const target = new Vector3(player.pos.x, player.pos.y + (gl ? 2.05 : 1.55), player.pos.z);
     const right = new Vector3(-Math.cos(camYaw), 0, Math.sin(camYaw));
     target.addScaledVector(right, CAM_SHOULDER);
     const cosP = Math.cos(camPitch);
     const sinP = Math.sin(camPitch);
     const dir = new Vector3(Math.sin(camYaw) * cosP, -sinP, Math.cos(camYaw) * cosP);
-    const desired = target.clone().sub(dir.clone().multiplyScalar(camDist));
-    const ground = surfaceHeight(desired.x, desired.z) + 0.45;
+    const desired = target.clone().sub(dir.clone().multiplyScalar(gl ? 6.8 : camDist));
+    const ground = supportHeightAt(desired.x, desired.z, desired.y + 3) + 0.45;
     if (desired.y < ground) desired.y = ground;
     const cr = Math.hypot(desired.x, desired.z);
     if (cr > PLAY_RADIUS + 8) {
@@ -40889,8 +42130,8 @@ void main() {
     }
     camera.position.lerp(desired, 1 - Math.exp(-16 * dt));
     camera.lookAt(target);
-    const zoomRatio = player.charging && !player.dead && !player.fainted ? clamp2(player.charge / MAX_CHARGE, 0, 1) : 0;
-    const targetFov = lerp2(BASE_FOV, BASE_FOV * MAX_ZOOM, zoomRatio);
+    const zoomRatio = player.charging && !player.dead && !player.fainted && !gl ? clamp2(player.charge / MAX_CHARGE, 0, 1) : 0;
+    const targetFov = gl ? 66 : lerp2(BASE_FOV, BASE_FOV * MAX_ZOOM, zoomRatio);
     currentFov = damp2(currentFov, targetFov, 12, realDt);
     camera.fov = currentFov;
     camera.updateProjectionMatrix();
@@ -41063,6 +42304,13 @@ void main() {
     ".###..#.",
     "..##...."
   ];
+  var HUD_ARROW_BMP = [
+    ".....#.",
+    "....##.",
+    "#######",
+    "....##.",
+    ".....#."
+  ];
   var hudState = {
     visible: false,
     shownAt: 0,
@@ -41071,6 +42319,7 @@ void main() {
     portraitFlashAt: 0,
     vignetteFrom: 0,
     vignetteAt: 0,
+    ammoFlashAt: 0,
     hitmarkerAt: 0,
     tipVisible: false,
     tipShownAt: 0,
@@ -41120,6 +42369,7 @@ void main() {
     if (state.mode === "playing") {
       if (player.fainted) status = "Desmaiado";
       else if (player.dead) status = "Ca\xEDdo";
+      else if (player.gliding) status = "Planando";
       else if (player.charging) {
         if (player.holdTime >= FAINT_TIME - 0.7) status = "Sem ar!";
         else if (player.charge >= MAX_CHARGE) status = "Carga m\xE1x.";
@@ -41304,8 +42554,10 @@ void main() {
     ctx.font = "700 11px Silkscreen";
     const num = String(state.kills);
     const nw = ctx.measureText(num).width;
+    const totalEnemies = enemies.length || 6;
+    const ofText = `/ ${totalEnemies}`;
     ctx.font = "400 10px VT323";
-    const fw = ctx.measureText("/ 6").width;
+    const fw = ctx.measureText(ofText).width;
     const padX = 4, gapA = 3, gapB = 2;
     const sw = Math.ceil(padX * 2 + lw + gapA + Math.max(nw, 6) + gapB + fw);
     const sy = 17, sh = 16;
@@ -41323,7 +42575,31 @@ void main() {
     ctx.fillText(num, nx, midY);
     ctx.font = "400 10px VT323";
     ctx.fillStyle = HUDC.light;
-    ctx.fillText("/ 6", nx + Math.max(nw, 6) + gapB, midY);
+    ctx.fillText(ofText, nx + Math.max(nw, 6) + gapB, midY);
+    const ammo = player ? player.arrows : 0;
+    const now = performance.now();
+    const ammoLabel = "FLECHAS";
+    ctx.font = "400 4px 'Press Start 2P'";
+    const alw = ctx.measureText(ammoLabel).width;
+    ctx.font = "700 11px Silkscreen";
+    const anum = String(ammo);
+    const anw = ctx.measureText(anum).width;
+    const iconW = 7;
+    const aw = Math.ceil(padX * 2 + alw + gapA + iconW + gapB + Math.max(anw, 5));
+    const ax = 8 + sw + 4;
+    const flash = now - (hudState.ammoFlashAt || 0) < 280;
+    drawHudBox(ctx, ax, sy, aw, sh, flash ? HUDC.gold : HUDC.border, HUDC.bg);
+    ctx.textBaseline = "middle";
+    ctx.font = "400 4px 'Press Start 2P'";
+    ctx.fillStyle = ammo === 0 ? "#d96a59" : HUDC.border;
+    ctx.fillText(ammoLabel, ax + padX, midY);
+    const amx = ax + padX + alw + gapA;
+    drawBitmap(ctx, HUD_ARROW_BMP, amx, midY - 3, ammo === 0 ? "#d96a59" : HUDC.cream);
+    ctx.font = "700 11px Silkscreen";
+    ctx.fillStyle = HUDC.dark;
+    ctx.fillText(anum, amx + iconW + gapB + 1, midY + 1);
+    ctx.fillStyle = ammo === 0 ? "#ff5a4a" : HUDC.gold;
+    ctx.fillText(anum, amx + iconW + gapB, midY);
     const soundY = sy + sh + 3;
     ctx.font = "700 5px Silkscreen";
     const soundText = audio.enabled ? "SOM LIGADO" : "SOM DESLIGADO";
@@ -41407,6 +42683,7 @@ void main() {
     drawHudHearts(ctx, cardX + 3, cardY + cardH + 3, now);
   }
   function drawHudReticle(ctx, w, h) {
+    if (player && player.gliding) return;
     const cx = Math.floor(w / 2), cy = Math.floor(h / 2);
     const size = hudState.reticleAiming ? 10 : 12;
     const half = size >> 1;
@@ -41559,6 +42836,22 @@ void main() {
       ctx.lineWidth = 2;
       ctx.stroke();
     }
+    for (const t of verticalWorld.trees) {
+      const tx = mapX(t.x), tz = mapZ(t.z);
+      ctx.beginPath();
+      ctx.arc(tx, tz, t.command ? 10 : 7, 0, Math.PI * 2);
+      ctx.fillStyle = t.command ? "rgba(104, 128, 70, 0.9)" : "rgba(72, 102, 62, 0.8)";
+      ctx.fill();
+      ctx.strokeStyle = t.command ? "#ffd36a" : "#91aa7a";
+      ctx.lineWidth = t.command ? 2 : 1;
+      ctx.stroke();
+      if (t.command) {
+        ctx.beginPath();
+        ctx.arc(tx, tz, 3, 0, Math.PI * 2);
+        ctx.fillStyle = "#ffd36a";
+        ctx.fill();
+      }
+    }
     LANDMARKS.forEach((lm, i) => {
       const x = mapX(lm.x), z = mapZ(lm.z);
       ctx.beginPath();
@@ -41579,7 +42872,7 @@ void main() {
       ctx.fillText(String(i + 1), x, z + 0.5);
     });
     for (const e of enemies) {
-      if (!e.alive) continue;
+      if (!e.alive || e.anchored) continue;
       const ex = mapX(e.pos.x), ez = mapZ(e.pos.z);
       const range = enemyVisionRange(e) * sc;
       const dirA = Math.atan2(Math.cos(e.yaw), Math.sin(e.yaw));
@@ -41648,12 +42941,19 @@ void main() {
     ctx.strokeRect(sx + 1, my + 37, 6, 6);
     ctx.fillStyle = "#f4ead4";
     ctx.fillText("CAMPO DE VIS\xC3O", sx + 12, my + 34);
+    ctx.beginPath();
+    ctx.arc(sx + 4, my + 49, 4, 0, Math.PI * 2);
+    ctx.fillStyle = "#6d8e5f";
+    ctx.fill();
+    ctx.font = "400 12px VT323";
+    ctx.fillStyle = "#f4ead4";
+    ctx.fillText("\xC1RVORE GIGANTE", sx + 12, my + 42);
     ctx.font = "400 5px 'Press Start 2P'";
     ctx.fillStyle = "#ffd36a";
-    ctx.fillText("LOCAIS", sx, my + 58);
+    ctx.fillText("LOCAIS", sx, my + 64);
     ctx.font = "400 12px VT323";
     LANDMARKS.forEach((lm, i) => {
-      const yy = my + 70 + i * 13;
+      const yy = my + 76 + i * 13;
       ctx.fillStyle = "#ffd36a";
       ctx.fillText(`${i + 1}`, sx, yy);
       ctx.fillStyle = "#f4ead4";
@@ -41737,7 +43037,7 @@ void main() {
     g.fillStyle = "rgba(142, 112, 68, 0.16)";
     g.fillRect(0, 0, MM_SIZE, MM_SIZE);
     for (const c0 of world.colliders) {
-      if (c0.r > 1.15) continue;
+      if (c0.r > 1.15 || c0.r < 0.2) continue;
       const x = MM_CX + c0.x * MM_SCALE;
       const y = MM_CY + c0.z * MM_SCALE;
       if (Math.hypot(x - MM_CX, y - MM_CY) > MM_R - 1) continue;
@@ -41829,6 +43129,19 @@ void main() {
     g.fill();
     return c;
   }
+  function drawHudGliderPrompt(ctx, w, h, now) {
+    if (!canGrabGlider()) return;
+    const text = "E  PEGAR O PLANADOR";
+    ctx.font = "700 5px Silkscreen";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    const tw = Math.ceil(ctx.measureText(text).width);
+    const bw = tw + 16, bh = 14;
+    const bx = Math.round((w - bw) / 2), by = h - 48 + Math.round(Math.sin(now * 4e-3) * 1.2);
+    drawHudBox(ctx, bx, by, bw, bh, HUDC.gold, HUDC.bg, 2, 2);
+    ctx.fillStyle = HUDC.light;
+    ctx.fillText(text, bx + 8, by + bh / 2 + 0.5);
+  }
   function drawHudMinimap(ctx, vw, vh, now) {
     if (!player) return;
     if (!mmPaper) mmPaper = buildMinimapPaper();
@@ -41846,8 +43159,19 @@ void main() {
     ctx.beginPath();
     ctx.arc(cx, cy, MM_R, 0, Math.PI * 2);
     ctx.clip();
+    for (const t of verticalWorld.trees) {
+      const tx = cx + t.x * MM_SCALE, tz = cy + t.z * MM_SCALE;
+      ctx.beginPath();
+      ctx.arc(tx, tz, t.command ? 3.2 : 2.1, 0, Math.PI * 2);
+      ctx.fillStyle = t.command ? "rgba(85, 112, 67, 0.85)" : "rgba(77, 103, 65, 0.7)";
+      ctx.fill();
+      if (t.command) {
+        ctx.fillStyle = "#b58636";
+        ctx.fillRect(tx - 0.7, tz - 0.7, 1.4, 1.4);
+      }
+    }
     for (const e of enemies) {
-      if (!e.alive) continue;
+      if (!e.alive || e.anchored) continue;
       const ex = cx + e.pos.x * MM_SCALE, ez = cy + e.pos.z * MM_SCALE;
       const range = enemyVisionRange(e) * MM_SCALE;
       const dirA = Math.atan2(Math.cos(e.yaw), Math.sin(e.yaw));
@@ -41948,6 +43272,7 @@ void main() {
     drawHudTopRight(ctx, vw, now);
     drawHudReticle(ctx, vw, vh);
     if (hudState.chargeShow) drawHudCharge(ctx, vw, vh, now);
+    drawHudGliderPrompt(ctx, vw, vh, now);
     drawHudToast(ctx, vw, vh, now, 0);
     drawHudVignette(ctx, vw, vh, now);
     drawHudHitmarker(ctx, vw, vh, now);
@@ -41955,8 +43280,14 @@ void main() {
     ctx.restore();
   }
   function releaseArrow() {
-    if (state.mode !== "playing" || player.dead || player.fainted || state.endTimer > 0) return;
+    if (state.mode !== "playing" || player.dead || player.fainted || player.gliding || state.endTimer > 0) return;
     if (!player.charging) return;
+    if (player.arrows <= 0) {
+      player.charging = false;
+      player.charge = 0;
+      return;
+    }
+    player.arrows -= 1;
     const ratio = clamp2(player.charge / MAX_CHARGE, 0, 1);
     const speed = lerp2(CHARGE_MIN_SPEED, CHARGE_MAX_SPEED, ratio);
     player.charging = false;
@@ -41974,7 +43305,7 @@ void main() {
     spawnArrow("player", origin, dir, speed, ARROW_GRAVITY, 50, null);
   }
   function tryShove() {
-    if (state.mode !== "playing" || player.dead || player.fainted || state.endTimer > 0) return;
+    if (state.mode !== "playing" || player.dead || player.fainted || player.gliding || state.endTimer > 0) return;
     if (player.shoveCooldown > 0) return;
     player.shoveCooldown = SHOVE_COOLDOWN;
     player.shoveTimer = 0.22;
@@ -41988,7 +43319,7 @@ void main() {
       const dx = e.pos.x - player.pos.x;
       const dz = e.pos.z - player.pos.z;
       const dist = Math.hypot(dx, dz);
-      if (dist > SHOVE_RANGE) continue;
+      if (dist > SHOVE_RANGE || Math.abs(e.pos.y - player.pos.y) > 2) continue;
       const fwd = (dx * fx + dz * fz) / (dist || 1);
       if (fwd < 0.1) continue;
       const nx = dx / (dist || 1);
@@ -42233,7 +43564,7 @@ void main() {
         ${menuItem("help", "Como jogar")}
         ${menuItem("sound", '<span class="sound-label">som ligado</span>')}
       </nav>
-      <div class="ui-footer"><span>6 ARQUEIROS \xB7 5 CORA\xC7\xD5ES</span>${uiFooterHint()}</div>
+      <div class="ui-footer"><span>${enemies.length || 6} ARQUEIROS \xB7 5 CORA\xC7\xD5ES</span>${uiFooterHint()}</div>
     </div>`;
     }
     if (kind === "help") {
@@ -42249,6 +43580,7 @@ void main() {
             <p><b>Soltar direito</b> atira a flecha</p>
             <p><b>Bot\xE3o esquerdo</b> empurra</p>
             <p><b>Shift</b> dash \xB7 <b>Espa\xE7o</b> pula</p>
+            <p><b>E</b> pega o planador no topo da \xE1rvore central</p>
             <p><b>Esc</b> pausa \xB7 <b>R</b> reinicia \xB7 <b>M</b> som</p>
             <p><b>Tab</b> mapa \xB7 <b>C</b> furtivo</p>
           </div>
@@ -42263,7 +43595,7 @@ void main() {
             <p><b>Select</b> mapa \xB7 segure <b>L3</b> furtivo</p>
           </div>
         </div>
-        <div class="ui-help-warn">Prender a respira\xE7\xE3o por 2,5 s faz o arqueiro desmaiar.</div>
+        <div class="ui-help-warn">Cada flecha conta: 8 no in\xEDcio, 1 por inimigo derrubado e montes extras nas cabanas. Prender a respira\xE7\xE3o por 2,5 s faz o arqueiro desmaiar.</div>
       </div>
       <nav class="menu-list ui-help-nav" role="menu">
         ${menuItem("back", "Voltar", true)}
@@ -42346,6 +43678,9 @@ void main() {
     for (const e of enemies) e.reset();
     for (const a of arrows) removeArrow(a);
     arrows.length = 0;
+    clearArrowPickups();
+    verticalWorld.reset();
+    for (const c of verticalWorld.arrowCaches) dropArrowPickup(c.x, c.y, c.z, c.amount, "cache");
     for (const p of particles) {
       scene.remove(p.mesh);
       p.mesh.material.dispose();
@@ -42467,6 +43802,9 @@ void main() {
     if ((e.code === "ShiftLeft" || e.code === "ShiftRight") && state.mode === "playing" && !wasDown) {
       player.dash();
     }
+    if (e.code === "KeyE" && state.mode === "playing" && !e.repeat) {
+      tryGrabGlider();
+    }
     if (e.code === "KeyM") {
       audio.init();
       audio.toggle();
@@ -42486,9 +43824,24 @@ void main() {
       camPitch = clamp2(camPitch, -1.55, 1.55);
     }
   }
+  function canGrabGlider() {
+    if (!player || !verticalWorld.glider.available || player.gliding || player.dead || player.fainted) return false;
+    const g = verticalWorld.glider;
+    if (Math.abs(player.pos.y - g.topY) > 0.85) return false;
+    const dx = player.pos.x - g.dock.x, dz = player.pos.z - g.dock.z;
+    return dx * dx + dz * dz < (g.radius + 1.45) * (g.radius + 1.45);
+  }
+  function tryGrabGlider() {
+    if (canGrabGlider()) player.startGlide();
+  }
   function beginCharge() {
-    if (state.mode !== "playing" || state.endTimer > 0 || player.dead || player.fainted) return;
+    if (state.mode !== "playing" || state.endTimer > 0 || player.dead || player.fainted || player.gliding) return;
     if (player.charging) return;
+    if (player.arrows <= 0) {
+      hudState.ammoFlashAt = performance.now();
+      audio.empty();
+      return;
+    }
     player.charging = true;
     player.charge = 0;
     audio.draw();
@@ -42503,7 +43856,7 @@ void main() {
     player.charge = 0;
   }
   function onMouseDown(e) {
-    if (state.mode !== "playing" || state.endTimer > 0 || player.dead || player.fainted) return;
+    if (state.mode !== "playing" || state.endTimer > 0 || player.dead || player.fainted || player.gliding) return;
     if (e.button === 0) tryShove();
     if (e.button === 2) beginCharge();
   }
@@ -42646,6 +43999,7 @@ void main() {
       updateSunlight(player.pos);
       updateEnemies(dt, time, true);
       updateArrows(dt);
+      updateArrowPickups(dt, time);
       updateParticles(dt);
       updateDiscovery();
       updateReticle();
@@ -42661,6 +44015,7 @@ void main() {
     audio.setCombat(anyAlerted);
     audio.setMenu(state.mode === "menu" || state.mode === "won" || state.mode === "lost");
     world.updateAmbient(dt, time, camera);
+    verticalWorld.update(dt, time);
     audio.updateAmbient(time, realDt);
     updateCozyHud();
     renderPS1(time);
@@ -42684,7 +44039,7 @@ void main() {
     hudState.reticleCharged = player.charging && player.charge >= MAX_CHARGE;
   }
   function updateChargeBar() {
-    if (player && player.charging && state.mode === "playing" && !player.dead && state.endTimer <= 0) {
+    if (player && player.charging && !player.gliding && state.mode === "playing" && !player.dead && state.endTimer <= 0) {
       hudState.chargeShow = true;
       hudState.chargeRatio = clamp2(player.charge / MAX_CHARGE, 0, 1);
     } else {
@@ -42696,6 +44051,7 @@ void main() {
     initPs1Fx();
     player = new Player();
     ARCHER_SPAWNS.forEach((s, i) => enemies.push(new Archer(s, i)));
+    verticalWorld.enemySpawns.forEach((s, i) => enemies.push(new Archer(s, ARCHER_SPAWNS.length + i)));
     updateHUD();
     updateSoundLabels();
     setHudDate();
@@ -42766,7 +44122,11 @@ void main() {
         camPitch,
         pad: gamepad.connected,
         killCam: !!killCam,
-        crouching: !!(player && player.crouching)
+        crouching: !!(player && player.crouching),
+        ammo: player ? player.arrows : 0,
+        pickups: arrowPickups.length,
+        gliding: !!(player && player.gliding),
+        gliderAvailable: !!verticalWorld.glider.available
       }),
       teleport: (x, z) => {
         player.pos.set(x, playerGroundHeight(x, z), z);
@@ -42802,7 +44162,8 @@ void main() {
       },
       audio,
       player,
-      enemies
+      enemies,
+      vertical: verticalWorld
     };
   }
   function parseGlbB64(b64) {

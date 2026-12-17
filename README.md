@@ -22,6 +22,8 @@ Um jogo 3D de teste, em terceira pessoa e mundo aberto simples, com visual low-p
 | Empurrar | Clique esquerdo |
 | Dash / rolamento (0,95 s de recarga) | `Shift` |
 | Pular | `Espaço` |
+| Pegar o planador (no topo da árvore central) | `E` |
+| Planar: direção / velocidade | Mouse ou `A` `D` / `W` `S` |
 | Pausar | `Esc` |
 | Reiniciar | `R` |
 | Ativar/desativar som | `M` |
@@ -77,13 +79,30 @@ A HUD de jogo (calendário/relógio, retrato, corações, contador de arqueiros,
 - O vale ficou mais sombrio: céu crepuscular mais fundo com estrelas, névoa mais fechada, luz mais fria/baixa e uma revoada de corvos circulando. O minimapa de papel e o mapa grande mostram trilhas, água, vegetação e os cones de visão em tempo real.
 - Nova trilha: **piano de terror** no menu, **drone de suspense** explorando e **ambiente de pesadelo** em combate. Sons novos para encaixar a flecha, puxar o arco, disparar, flecha passando no ar, impacto e um estalo especial de **headshot** (arquivos em `assets/audio/`).
 
-Objetivo: derrotar os **6 arqueiros** espalhados pelo vale. Você tem **5 corações** e vence ao derrubar todos.
+Objetivo: derrotar os **21 arqueiros** espalhados pelo vale e pela árvore do Comando. Você tem **5 corações** e vence ao derrubar todos.
+
+## Vale vertical — árvores gigantes, casas e o Comando
+
+- O vale ganhou **cinco árvores gigantes**. A **Árvore do Comando** fica no centro `(0,0)`, tem o tronco mais grosso e a maior copa, e sobe por **cinco voltas de escada em hélice** até o deck de 49 m (copa perto de 66 m). Quatro árvores satélite — leste `(22,-6)`, noroeste `(-34,-24)`, sudeste `(30,31)` e sudoeste `(-27,26)` — têm três voltas cada e também são escaláveis do chão ao topo.
+- As escadas são **degraus de madeira instanciados** com corrimão em tubo; cada volta tem um deck circular com vigas, postes, corrimãos com vãos de passagem e bandeiras. Há **mirantes** com bancos e lanternas, escadinhas de serviço nas guaritas, uma **ponte suspensa** entre o 3º deck do Comando e o topo da árvore leste, e um **posto de comando** no topo com telhado, mesa de guerra, mapa e baús.
+- A **física tem pisos reais**: terreno, decks circulares, escadas em hélice (em degraus), pontes, pisos de cabana e mirantes. O jogador pode subir, pular, andar por cima e cair de verdade quando sai da borda.
+- **21 arqueiros** guardam o mapa: os 6 do chão, 8 nas árvores satélite, 6 no Comando e 1 numa cabana ocupada. Os guardas de copa ficam ancorados em seus decks, miram para fora e ficam mais agressivos nos andares superiores (desenham e atiram mais rápido).
+- Seis **cabanas com interior de verdade**: quatro no chão e duas suspensas nas árvores noroeste e sudeste (ligadas a mirantes por passarelas). Têm cama, mesa, banco, baú, prateleira, tapete, janela acesa, lanterna e colisão nas paredes com vão de porta. Três estão ocupadas por arqueiros.
+- Em cada cabana há um **monte de flechas** (4 por monte, 24 no total) para incentivar a exploração. O monte some ao ser pego e volta ao reiniciar a partida.
+- No topo do Comando fica o **planador**: `E` para pegar, mouse/A/D para virar, W/S para acelerar ou frear. Ele desce devagar (é possível atravessar o vale), não deixa atirar enquanto está no ar e pousa sozinho ao encostar no chão, em um deck ou numa casa. É uma oportunidade por partida.
+
+## Munição de flechas
+
+- Todo jogo começa com **8 flechas** (mostradas na HUD ao lado de `FLECHAS`, com ícone de seta). Um disparo bem-sucedido desconta exatamente **1**. Com 0, o botão direito não carrega, o contador fica vermelho e aparece um clique seco.
+- Todo inimigo derrotado solta **exatamente 1 flecha** no piso onde caiu, inclusive os guardas de copa e o morador da cabana. Ela brilha e tem um aro pulsante; encostar no jogador já coleta e soma +1 na hora.
+- Não há regeneração por tempo nem munição infinita. O contador vive em `player.arrows` e é usado pelo disparo, pelos drops, pelas pilhas das casas e pela HUD.
+- Como cada acerto no corpo custa 2 flechas e mata devolvendo 1, os montes das cabanas (4 cada) são a reserva que permite terminar o jogo mesmo sem depender só de tiros na cabeça.
 
 ## Arquivos
 
 - [`index.html`](./index.html) — o jogo completo (Three.js, fontes, áudio e o modelo do arqueiro embutidos).
 - [`PROMPT.md`](./PROMPT.md) — o prompt reutilizável para pedir este jogo.
-- `src/` — código-fonte dividido em módulos (mundo, personagens, áudio, lógica e pós-processamento PS1).
+- `src/` — código-fonte dividido em módulos: `world.js`, `vertical.js` (árvores gigantes, pontes, casas, planador), `character.js`, `audio.js`, `game.js`, etc.
 - `assets/` — áudio, imagens de referência/HUD e os modelos: `archer.glb` (malha estática), `archer_rigged.glb` (jogador rigado com 23 ossos) e `otter_rigged.glb` (inimigos lontra, com o mesmo conjunto de clipes).
 - `build.mjs` — gera o `index.html` a partir de `src/`.
 - `tests/smoke.mjs` — teste de fumaça no Chrome headless.

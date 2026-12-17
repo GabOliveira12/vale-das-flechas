@@ -307,6 +307,15 @@ export class AudioEngine {
     this.tone({ freq: 160, end: 55, type: 'sawtooth', dur: 0.4, vol: 0.16 });
   }
 
+  pickupArrow() {
+    this.tone({ freq: 660, end: 990, type: 'triangle', dur: 0.09, vol: 0.12 });
+    this.tone({ freq: 1320, end: 1320, type: 'sine', dur: 0.06, vol: 0.07, delay: 0.07 });
+  }
+
+  empty() {
+    this.tone({ freq: 170, end: 130, type: 'square', dur: 0.05, vol: 0.06 });
+  }
+
   win() {
     const notes = [523, 659, 784, 1047];
     notes.forEach((f, i) => this.tone({ freq: f, type: 'triangle', dur: 0.32, vol: 0.2, delay: i * 0.14 }));

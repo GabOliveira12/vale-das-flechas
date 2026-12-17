@@ -15,9 +15,22 @@ export const PATHS = [
   [[0, 36.5], [0, 29], [-1, 23], [-4, 18], [-7.5, 12], [-10.5, 6], [-12, 4]],
   [[-4, 18], [2, 15.5], [9, 16], [15, 18.5]],
   [[0, 29], [2, 20], [5, 9], [9, -1], [11, -10], [11.5, -16]],
-  [[5, 9], [2, -3], [-1, -13], [-3, -22], [-4, -28]],
+  [[5, 9], [7, 3], [6, -4], [4, -9], [1, -13], [-3, -22], [-4, -28]],
   [[-10.5, 6], [-17, 1], [-20, -5], [-23, -8]],
+  // trilhas que sobem para as árvores gigantes
+  [[11, -10], [15, -8], [18.5, -5.5]],
+  [[-23, -8], [-27, -14], [-30, -20.5]],
+  [[15, 18.5], [21, 21.5], [26, 24.5], [27.2, 27.5]],
+  [[-4, 18], [-11, 21.5], [-19, 23], [-23.5, 23]],
 ];
+
+// Anel de pedra em volta do tronco da Árvore do Comando (o centro do vale).
+const CENTRAL_RING = [];
+for (let i = 0; i <= 28; i++) {
+  const a = (i / 28) * Math.PI * 2;
+  CENTRAL_RING.push([Math.cos(a) * 8.9, Math.sin(a) * 8.9]);
+}
+PATHS.push(CENTRAL_RING);
 
 export const LANDMARKS = [
   { id: 'ruinas', name: 'Ruínas do Corvo', x: -12, z: 1, r: 10 },

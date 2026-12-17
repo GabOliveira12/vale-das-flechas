@@ -690,6 +690,11 @@ function animateGlbArcher(rig, p) {
     once = true;
     timeScale = p.faintTimeScale || 1.6;
     fade = 0.1;
+  } else if (p.gliding) {
+    // Voo tranquilo: o personagem olha ao redor devagar, pendurado na asa.
+    name = 'standing idle 02 looking';
+    timeScale = 0.6;
+    fade = 0.3;
   } else if (p.dash) {
     name = 'standing dive forward';
     once = true;

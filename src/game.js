@@ -20,6 +20,7 @@ import {
   angleDelta,
 } from './config.js';
 import { createWorld } from './world.js';
+import { createVerticalWorld, highestSurfaceAt } from './vertical.js';
 import { createArcher, animateArcher, setNockedVisible, flashCharacter, setArcherTemplate, setEnemyTemplate } from './character.js';
 import { AudioEngine } from './audio.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -173,7 +174,35 @@ function renderPS1(time) {
 }
 
 const world = createWorld(scene);
+// O vale vertical (árvores gigantes, casas, decks, hélice e planador) é
+// construído sobre o mesmo mundo; ele acrescenta colisores e superfícies.
+const verticalWorld = createVerticalWorld(scene, world);
+if (scene.fog) { scene.fog.near = 28; scene.fog.far = 140; }
 const audio = new AudioEngine();
+
+const STEP_UP_HEIGHT = 0.62;
+const STEP_DOWN_HEIGHT = 0.9;
+// Altura de apoio: terreno/água do vale ou uma das superfícies verticais
+// (degraus, decks, pontes, pisos de casa) que não passe de maxY.
+function supportHeightAt(x, z, maxY) {
+  let best = playerGroundHeight(x, z);
+  const sy = highestSurfaceAt(verticalWorld.surfaces, x, z, maxY);
+  if (sy > best) best = sy;
+  return best;
+}
+
+// Colisores antigos são objetos do chão; os novos (paredes de casas, postes,
+// troncos) trazem y0/y1. Assim um deck a 30 m não esbarra em uma árvore do
+// térreo, e uma casa suspensa não vira parede invisível lá embaixo.
+function colliderActiveAtY(c, y) {
+  if (c.y0 === undefined || c.y1 === undefined) {
+    const g = terrainHeight(c.x, c.z);
+    const lo = c.y0 === undefined ? g - 3 : c.y0;
+    const hi = c.y1 === undefined ? g + (c.r > 1.2 ? 18 : 4.8) : c.y1;
+    return y >= lo && y <= hi;
+  }
+  return y >= c.y0 && y <= c.y1;
+}
 
 // ---- Estado -------------------------------------------------------------
 const state = {
@@ -223,6 +252,7 @@ const enemies = [];
 let player = null;
 const arrows = [];
 const particles = [];
+const arrowPickups = [];
 
 // ---- Flechas -------------------------------------------------------------
 const ARROW_GEO = (() => {
@@ -287,6 +317,74 @@ function makeTrail(color) {
   const line = new THREE.Line(geo, mat);
   line.frustumCulled = false;
   return { line, pos, N, history: [] };
+}
+
+// ---- Flechas coletáveis (drop dos inimigos / monte nas casas) ------------
+const PICKUP_HALO_GEO = new THREE.RingGeometry(0.36, 0.5, 18);
+const PICKUP_HALO_MAT = new THREE.MeshBasicMaterial({ color: 0xffd275, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
+
+function dropArrowPickup(x, floorY, z, amount = 1, source = 'enemy') {
+  const y = supportHeightAt(x, z, floorY + 0.45);
+  const g = new THREE.Group();
+  g.position.set(x, y + 0.05, z);
+  const shown = Math.min(4, Math.max(1, amount));
+  for (let i = 0; i < shown; i++) {
+    const a = createArrowMesh('player');
+    a.rotation.y = (i / shown) * Math.PI * 2 + 0.4;
+    a.rotation.x = -0.08;
+    a.position.x = Math.sin(a.rotation.y) * 0.12;
+    a.position.z = Math.cos(a.rotation.y) * 0.12;
+    a.scale.setScalar(amount > 1 ? 1.05 : 1.25);
+    g.add(a);
+  }
+  const halo = new THREE.Mesh(PICKUP_HALO_GEO, PICKUP_HALO_MAT);
+  halo.rotation.x = -Math.PI / 2;
+  halo.position.y = -0.01;
+  g.add(halo);
+  // pequeno brilho no centro: fica legível mesmo no escuro do vale
+  const glint = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), new THREE.MeshBasicMaterial({ color: 0xffe6a0 }));
+  glint.position.y = 0.22;
+  g.add(glint);
+  g.userData.halo = halo;
+  g.userData.glint = glint;
+  scene.add(g);
+  arrowPickups.push({
+    group: g, x, z, baseY: y + 0.05, amount, source,
+    phase: Math.random() * Math.PI * 2, age: 0,
+  });
+}
+
+function removeArrowPickup(i) {
+  const p = arrowPickups[i];
+  scene.remove(p.group);
+  arrowPickups.splice(i, 1);
+}
+
+function clearArrowPickups() {
+  for (let i = arrowPickups.length - 1; i >= 0; i--) removeArrowPickup(i);
+}
+
+function updateArrowPickups(dt, time) {
+  for (let i = arrowPickups.length - 1; i >= 0; i--) {
+    const p = arrowPickups[i];
+    p.age += dt;
+    p.group.rotation.y += dt * 0.7;
+    p.group.position.y = p.baseY + Math.sin(time * 2.1 + p.phase) * 0.055;
+    const halo = p.group.userData.halo;
+    if (halo) halo.scale.setScalar(0.92 + Math.sin(time * 3 + p.phase) * 0.1);
+    const glint = p.group.userData.glint;
+    if (glint) { glint.position.y = 0.22 + Math.sin(time * 2.6 + p.phase) * 0.035; glint.rotation.y += dt * 2; }
+    if (!player || player.dead) continue;
+    const dx = p.x - player.pos.x, dz = p.z - player.pos.z;
+    const dy = p.baseY - player.pos.y;
+    if (dx * dx + dz * dz < 1.22 * 1.22 && Math.abs(dy) < 1.85) {
+      player.arrows += p.amount;
+      audio.pickupArrow();
+      spawnBurst(new THREE.Vector3(p.x, p.baseY + 0.2, p.z), [0xffe09a, 0xfff3c0, 0xd7a94e], 7, { speed: 1.8, gravity: -3.5, life: 0.45 });
+      hudState.ammoFlashAt = performance.now();
+      removeArrowPickup(i);
+    }
+  }
 }
 
 function spawnArrow(owner, origin, dir, speed, gravity, damage, source) {
@@ -489,6 +587,12 @@ class Player {
     this.deathTimeScale = 1.9;
     this.faintClip = 'standing death forward 01';
     this.faintTimeScale = 1.6;
+    // Munição: cada flecha disparada sai daqui; inimigos e casas devolvem.
+    this.arrows = 8;
+    // Planador: estado próprio de voo e velocidade suave.
+    this.gliding = false;
+    this.glideSpeed = 9;
+    this.glideT = 0;
     this.reset();
   }
 
@@ -534,6 +638,10 @@ class Player {
     this.deathTimeScale = 1.8;
     this.faintClip = 'standing death forward 01';
     this.faintTimeScale = 1.6;
+    this.arrows = 8;
+    this.gliding = false;
+    this.glideSpeed = 9;
+    this.glideT = 0;
     this.rig.root.visible = true;
     this.rig.visual.rotation.set(0, 0, 0);
     this.rig.visual.position.set(0, 0, 0);
@@ -545,7 +653,7 @@ class Player {
   update(dt, realDt, time) {
     if (this.dead) {
       this.deathT += dt;
-      this.pos.y = playerGroundHeight(this.pos.x, this.pos.z);
+      this.pos.y = supportHeightAt(this.pos.x, this.pos.z, this.pos.y + 0.05);
       if (this.rig.kind === 'glb') {
         animateArcher(this.rig, {
           dead: true,
@@ -581,6 +689,11 @@ class Player {
       }
       this.rig.root.position.copy(this.pos);
       this.rig.root.rotation.y = this.yaw;
+      return;
+    }
+
+    if (this.gliding) {
+      this.updateGlide(dt, realDt, time);
       return;
     }
 
@@ -649,7 +762,7 @@ class Player {
     if (!this.grounded) {
       this.velY -= 22 * dt;
       this.pos.y += this.velY * dt;
-      const ground = playerGroundHeight(this.pos.x, this.pos.z);
+      const ground = supportHeightAt(this.pos.x, this.pos.z, this.pos.y + 0.05);
       if (this.pos.y <= ground) {
         this.pos.y = ground;
         this.grounded = true;
@@ -658,7 +771,15 @@ class Player {
         audio.landing('grass', 0.6);
       }
     } else {
-      this.pos.y = playerGroundHeight(this.pos.x, this.pos.z);
+      const ground = supportHeightAt(this.pos.x, this.pos.z, this.pos.y + STEP_UP_HEIGHT);
+      if (ground < this.pos.y - STEP_DOWN_HEIGHT) {
+        // saiu da borda de um deck, escada ou cabana: cai de verdade
+        this.grounded = false;
+        this.velY = 0;
+        this.landTimer = 0;
+      } else {
+        this.pos.y = ground;
+      }
     }
 
     // Rotação. Durante o rolamento a orientação segue a direção do impulso.
@@ -734,6 +855,101 @@ class Player {
     this.rig.root.rotation.y = this.yaw;
   }
 
+  // ---- Planador ----------------------------------------------------------
+  startGlide() {
+    const gd = verticalWorld.glider;
+    if (!gd.available || this.dead || this.fainted) return;
+    gd.available = false;
+    this.gliding = true;
+    this.glideT = 0;
+    this.glideSpeed = 9;
+    this.pos.y += 0.38; // impulso inicial: ganha altura para sair da rampa
+    this.velY = 0.55;
+    this.grounded = false;
+    this.charging = false;
+    this.charge = 0;
+    this.holdTime = 0;
+    this.crouching = false;
+    this.dashTimer = 0;
+    this.moveLocalX = 0;
+    this.moveLocalZ = 0;
+    this.yaw = gd.launchYaw;
+    camYaw = gd.launchYaw;
+    camPitch = clamp(camPitch, 0.03, 0.28);
+    gd.group.visible = true;
+    audio.jump();
+  }
+
+  endGlide(landed = false) {
+    this.gliding = false;
+    this.grounded = landed;
+    this.velY = 0;
+    this.glideT = 0;
+    this.rig.visual.rotation.x = 0;
+    this.rig.visual.rotation.z = 0;
+    verticalWorld.glider.group.visible = false;
+    if (landed) {
+      this.landTimer = 0.7;
+      audio.landing('grass', 0.45);
+    }
+  }
+
+  updateGlide(dt, realDt, time) {
+    this.glideT += dt;
+    this.invuln = Math.max(0, this.invuln - dt);
+    this.flash = Math.max(0, this.flash - dt * 3.2);
+    if (this.flash > 0) flashCharacter(this.rig, this.flash);
+    if (keys.has('KeyA')) camYaw += 1.15 * dt;
+    if (keys.has('KeyD')) camYaw -= 1.15 * dt;
+    this.yaw = dampAngle(this.yaw, camYaw, 2.0, dt);
+
+    let targetSpeed = 8.6;
+    if (keys.has('KeyW')) targetSpeed = 11.8;
+    else if (keys.has('KeyS')) targetSpeed = 6.2;
+    this.glideSpeed = damp(this.glideSpeed, targetSpeed, 1.5, dt);
+
+    const step = this.glideSpeed * dt;
+    this.pos.x += Math.sin(this.yaw) * step;
+    this.pos.z += Math.cos(this.yaw) * step;
+    const rr = Math.hypot(this.pos.x, this.pos.z);
+    if (rr > PLAY_RADIUS - 1.6) {
+      this.pos.x *= (PLAY_RADIUS - 1.6) / rr;
+      this.pos.z *= (PLAY_RADIUS - 1.6) / rr;
+      this.glideSpeed *= 0.9;
+    }
+    resolvePlayer(this.pos);
+
+    this.velY = damp(this.velY, -0.92, 1.4, dt);
+    this.pos.y += this.velY * dt;
+
+    // inclina o corpo e a asa de leve para o voo parecer planeado
+    this.rig.visual.rotation.x = 0.12;
+    this.rig.visual.rotation.z = clamp(angleDelta(this.yaw, camYaw) * -0.55, -0.28, 0.28);
+
+    const ground = supportHeightAt(this.pos.x, this.pos.z, this.pos.y + 0.25);
+    // nos primeiros instantes o impulso tira o jogador da rampa; depois o
+    // pouso é detectado normalmente.
+    if (this.glideT > 0.32 && this.pos.y <= ground + 0.04) {
+      this.pos.y = ground;
+      this.endGlide(true);
+      return;
+    }
+
+    animateArcher(this.rig, {
+      gliding: true,
+      grounded: false,
+      time,
+      dt,
+    });
+    this.rig.root.position.copy(this.pos);
+    this.rig.root.rotation.y = this.yaw;
+
+    const gg = verticalWorld.glider.group;
+    gg.position.set(this.pos.x, this.pos.y + 2.25, this.pos.z);
+    gg.rotation.set(0, this.yaw, this.rig.visual.rotation.z * 0.6);
+    gg.visible = true;
+  }
+
   bowWorldPosition(out) {
     this.rig.root.updateMatrixWorld(true);
     return this.rig.bow.getWorldPosition(out);
@@ -752,6 +968,7 @@ class Player {
     updateHearts(this.health);
     flashPortrait();
     if (this.health <= 0) {
+      if (this.gliding) this.endGlide(false);
       this.dead = true;
       this.deathT = 0;
       this.deathClip = Math.random() < 0.5 ? 'standing death forward 01' : 'standing death backward 01';
@@ -806,6 +1023,7 @@ class Player {
 
 function resolvePlayer(pos) {
   for (const c of world.colliders) {
+    if (!colliderActiveAtY(c, pos.y)) continue;
     const dx = pos.x - c.x;
     const dz = pos.z - c.z;
     const min = PLAYER_RADIUS + c.r;
@@ -819,6 +1037,7 @@ function resolvePlayer(pos) {
   }
   for (const e of enemies) {
     if (!e.alive) continue;
+    if (Math.abs(e.pos.y - pos.y) > 1.9) continue;
     const dx = pos.x - e.pos.x;
     const dz = pos.z - e.pos.z;
     const min = PLAYER_RADIUS + 0.5;
@@ -923,6 +1142,8 @@ function enemyHasLineOfSight(e) {
   for (const c of world.colliders) {
     const t = ((c.x - ax) * dx + (c.z - az) * dz) / (len * len);
     if (t <= 0.02 || t >= 0.98) continue;
+    const ly = (e.pos.y + 1.6) + (player.pos.y + (player.crouching ? 0.95 : 1.25) - (e.pos.y + 1.6)) * t;
+    if (!colliderActiveAtY(c, ly)) continue;
     const px = ax + dx * t, pz = az + dz * t;
     if (Math.hypot(px - c.x, pz - c.z) < c.r * 0.9) return false;
   }
@@ -949,7 +1170,7 @@ function enemyCanSeePlayer(e) {
 
 function updateVisionCone(e, active) {
   // No mundo, o cone aparece só no modo furtivo (agachado); o mapa mostra sempre.
-  if (!active || e.alerted || killCam || !player.crouching) {
+  if (!active || e.alerted || killCam || !player.crouching || e.anchored) {
     e.visionCone.visible = false;
     return;
   }
@@ -964,7 +1185,9 @@ function updateVisionCone(e, active) {
     const pz = e.pos.z + Math.cos(a) * range;
     const j = (i + 1) * 3;
     arr[j] = px;
-    arr[j + 1] = terrainHeight(px, pz) + 0.18;
+    // Arqueiros de copa projetam o cone no plano do deck; os do chão
+    // continuam colados ao relevo.
+    arr[j + 1] = e.anchored ? e.pos.y + 0.18 : terrainHeight(px, pz) + 0.18;
     arr[j + 2] = pz;
   }
   e.visionCone.geometry.attributes.position.needsUpdate = true;
@@ -989,7 +1212,13 @@ function createHealthBar() {
 class Archer {
   constructor(spawn, index) {
     this.index = index;
-    this.home = new THREE.Vector3(spawn.x, 0, spawn.z);
+    const homeY = spawn.y !== undefined ? spawn.y : terrainHeight(spawn.x, spawn.z);
+    this.home = new THREE.Vector3(spawn.x, homeY, spawn.z);
+    this.anchored = !!spawn.anchored;
+    this.level = spawn.level || 0;
+    this.homeYaw = spawn.yaw !== undefined ? spawn.yaw : null;
+    this.aggression = 1 + Math.min(2, this.level) * 0.13;
+    this.spawnKind = spawn.type || 'ground';
     this.rig = createArcher({ enemy: true });
     scene.add(this.rig.root);
     this.pos = new THREE.Vector3();
@@ -1030,7 +1259,7 @@ class Archer {
   }
 
   reset() {
-    this.pos.set(this.home.x, terrainHeight(this.home.x, this.home.z), this.home.z);
+    this.pos.set(this.home.x, this.home.y, this.home.z);
     this.alive = true;
     this.alerted = false;
     this.hp = 100;
@@ -1047,7 +1276,7 @@ class Archer {
     this.deathTimeScale = 1.8;
     this.deathT = 0;
     this.knock.set(0, 0);
-    this.yaw = Math.random() * Math.PI * 2;
+    this.yaw = this.anchored && this.homeYaw !== null ? this.homeYaw : Math.random() * Math.PI * 2;
     this.rig.root.visible = true;
     this.rig.root.position.copy(this.pos);
     this.rig.root.rotation.y = this.yaw;
@@ -1112,6 +1341,9 @@ class Archer {
     state.kills++;
     audio.kill();
     spawnLeafBurst(new THREE.Vector3(point.x, this.pos.y + 1.3, point.z));
+    // Todo inimigo derrotado solta exatamente uma flecha coletável.
+    dropArrowPickup(this.pos.x + Math.cos(this.yaw + 1.2) * 0.45, this.pos.y,
+      this.pos.z + Math.sin(this.yaw + 1.2) * 0.45, 1, 'enemy');
     updateHUD();
     if (state.kills >= enemies.length) triggerWin();
   }
@@ -1181,6 +1413,10 @@ class Archer {
         this.idleTimer = Math.min(this.idleTimer, 0.8);
       }
       this.yaw = dampAngle(this.yaw, Math.atan2(tdx, tdz), 8, dt);
+      if (this.anchored) {
+        // Sentinela de deck: varre o horizonte de fora para dentro.
+        this.yaw = this.homeYaw + Math.sin(time * 0.45 + this.index * 1.3) * 0.55;
+      }
     } else {
       this.yaw = dampAngle(this.yaw, toPlayerYaw, 12, dt);
       const distHome = Math.hypot(this.pos.x - this.home.x, this.pos.z - this.home.z);
@@ -1221,31 +1457,41 @@ class Archer {
           if (this.cooldown <= 0 && horiz < 38 && !player.dead) {
             this.drawing = true;
             this.draw = 0;
-            this.drawDuration = clamp(1.45 - horiz * 0.008, 1.0, 1.5);
+            this.drawDuration = clamp(1.45 - horiz * 0.008, 1.0, 1.5) / this.aggression;
           }
         }
       }
     }
 
     // Movimento (com empurrão do jogador).
-    const prevX = this.pos.x;
-    const prevZ = this.pos.z;
-    if (this.knock.lengthSq() > 0.02) {
-      this.pos.x += this.knock.x * dt;
-      this.pos.z += this.knock.y * dt;
-      this.knock.multiplyScalar(Math.exp(-6 * dt));
-      if (this.knock.lengthSq() < 0.04) this.knock.set(0, 0);
+    if (this.anchored) {
+      // Guarda de deck/plataforma: mantém a posição e o posto; não cai
+      // quando o jogador empurra, mas continua mirando e atirando.
+      this.pos.set(this.home.x, this.home.y, this.home.z);
+      this.knock.set(0, 0);
+      speed = 0;
+      moveX = 0;
+      moveZ = 0;
     } else {
-      this.pos.x += moveX * speed * dt;
-      this.pos.z += moveZ * speed * dt;
+      const prevX = this.pos.x;
+      const prevZ = this.pos.z;
+      if (this.knock.lengthSq() > 0.02) {
+        this.pos.x += this.knock.x * dt;
+        this.pos.z += this.knock.y * dt;
+        this.knock.multiplyScalar(Math.exp(-6 * dt));
+        if (this.knock.lengthSq() < 0.04) this.knock.set(0, 0);
+      } else {
+        this.pos.x += moveX * speed * dt;
+        this.pos.z += moveZ * speed * dt;
+      }
+      resolveEnemy(this, prevX, prevZ);
+      const r = Math.hypot(this.pos.x, this.pos.z);
+      if (r > PLAY_RADIUS) {
+        this.pos.x *= PLAY_RADIUS / r;
+        this.pos.z *= PLAY_RADIUS / r;
+      }
+      this.pos.y = terrainHeight(this.pos.x, this.pos.z);
     }
-    resolveEnemy(this, prevX, prevZ);
-    const r = Math.hypot(this.pos.x, this.pos.z);
-    if (r > PLAY_RADIUS) {
-      this.pos.x *= PLAY_RADIUS / r;
-      this.pos.z *= PLAY_RADIUS / r;
-    }
-    this.pos.y = terrainHeight(this.pos.x, this.pos.z);
     this.speed = speed;
     this.moveAmount = clamp(speed / 3, 0, 1);
     if (speed > 0.4) this.walkPhase += dt * (4 + speed * 1.4);
@@ -1331,7 +1577,7 @@ class Archer {
     this.drawing = false;
     this.draw = 0;
     this.recoilTimer = 0.7;
-    this.cooldown = 1.3 + Math.random() * 1.1;
+    this.cooldown = (1.3 + Math.random() * 1.1) / this.aggression;
   }
 }
 
@@ -1342,6 +1588,7 @@ function resolveEnemy(e, prevX, prevZ) {
     e.pos.z = prevZ;
   }
   for (const c of world.colliders) {
+    if (!colliderActiveAtY(c, e.pos.y)) continue;
     const dx = e.pos.x - c.x;
     const dz = e.pos.z - c.z;
     const min = 0.45 + c.r;
@@ -1355,6 +1602,7 @@ function resolveEnemy(e, prevX, prevZ) {
   }
   for (const other of enemies) {
     if (other === e || !other.alive) continue;
+    if (Math.abs(e.pos.y - other.pos.y) > 1.9) continue;
     const dx = e.pos.x - other.pos.x;
     const dz = e.pos.z - other.pos.z;
     const min = 0.9;
@@ -1366,12 +1614,12 @@ function resolveEnemy(e, prevX, prevZ) {
       e.pos.z += dz * push;
     }
   }
-  // Não atravessa o jogador.
+  // Não atravessa o jogador (a não ser que esteja em outro patamar).
   const pdx = e.pos.x - player.pos.x;
   const pdz = e.pos.z - player.pos.z;
   const pmin = 0.95;
   const pd2 = pdx * pdx + pdz * pdz;
-  if (pd2 < pmin * pmin) {
+  if (Math.abs(e.pos.y - player.pos.y) <= 1.9 && pd2 < pmin * pmin) {
     const d = Math.sqrt(pd2) || 0.001;
     const push = (pmin - d) / d;
     e.pos.x += pdx * push;
@@ -1390,15 +1638,16 @@ function updateCamera(dt, realDt) {
     camPitch = debugCam.pitch;
     camDist = debugCam.dist;
   }
-  const target = new THREE.Vector3(player.pos.x, player.pos.y + 1.55, player.pos.z);
+  const gl = player.gliding;
+  const target = new THREE.Vector3(player.pos.x, player.pos.y + (gl ? 2.05 : 1.55), player.pos.z);
   const right = new THREE.Vector3(-Math.cos(camYaw), 0, Math.sin(camYaw));
   target.addScaledVector(right, CAM_SHOULDER);
   const cosP = Math.cos(camPitch);
   const sinP = Math.sin(camPitch);
   const dir = new THREE.Vector3(Math.sin(camYaw) * cosP, -sinP, Math.cos(camYaw) * cosP);
-  const desired = target.clone().sub(dir.clone().multiplyScalar(camDist));
+  const desired = target.clone().sub(dir.clone().multiplyScalar(gl ? 6.8 : camDist));
 
-  const ground = surfaceHeight(desired.x, desired.z) + 0.45;
+  const ground = supportHeightAt(desired.x, desired.z, desired.y + 3.0) + 0.45;
   if (desired.y < ground) desired.y = ground;
   const cr = Math.hypot(desired.x, desired.z);
   if (cr > PLAY_RADIUS + 8) {
@@ -1416,8 +1665,8 @@ function updateCamera(dt, realDt) {
   camera.position.lerp(desired, 1 - Math.exp(-16 * dt));
   camera.lookAt(target);
 
-  const zoomRatio = player.charging && !player.dead && !player.fainted ? clamp(player.charge / MAX_CHARGE, 0, 1) : 0;
-  const targetFov = lerp(BASE_FOV, BASE_FOV * MAX_ZOOM, zoomRatio);
+  const zoomRatio = player.charging && !player.dead && !player.fainted && !gl ? clamp(player.charge / MAX_CHARGE, 0, 1) : 0;
+  const targetFov = gl ? 66 : lerp(BASE_FOV, BASE_FOV * MAX_ZOOM, zoomRatio);
   currentFov = damp(currentFov, targetFov, 12, realDt);
   camera.fov = currentFov;
   camera.updateProjectionMatrix();
@@ -1593,8 +1842,16 @@ const HUD_SPEAKER_BMP = [
   '..##....',
 ];
 
+const HUD_ARROW_BMP = [
+  '.....#.',
+  '....##.',
+  '#######',
+  '....##.',
+  '.....#.',
+];
+
 const HUD_TIP_TEXT = 'Segure o botão direito para prender a respiração e carregar a flecha. Solte para atirar — se prender demais, você desmaia!';
-const HUD_CONTROLS_TEXT = 'WASD mover · Mouse mirar · Segure dir. p/ armar · Solte p/ atirar · Clique esq. empurra · Shift dash · Espaço pular';
+const HUD_CONTROLS_TEXT = 'WASD mover · Mouse mirar · Segure dir. p/ armar · Solte p/ atirar · Clique esq. empurra · Shift dash · Espaço pular · E planar no topo';
 
 const hudState = {
   visible: false,
@@ -1604,6 +1861,7 @@ const hudState = {
   portraitFlashAt: 0,
   vignetteFrom: 0,
   vignetteAt: 0,
+  ammoFlashAt: 0,
   hitmarkerAt: 0,
   tipVisible: false,
   tipShownAt: 0,
@@ -1658,6 +1916,7 @@ function updateCozyHud() {
   if (state.mode === 'playing') {
     if (player.fainted) status = 'Desmaiado';
     else if (player.dead) status = 'Caído';
+    else if (player.gliding) status = 'Planando';
     else if (player.charging) {
       if (player.holdTime >= FAINT_TIME - 0.7) status = 'Sem ar!';
       else if (player.charge >= MAX_CHARGE) status = 'Carga máx.';
@@ -1846,8 +2105,10 @@ function drawHudTopLeft(ctx) {
   ctx.font = "700 11px Silkscreen";
   const num = String(state.kills);
   const nw = ctx.measureText(num).width;
+  const totalEnemies = enemies.length || 6;
+  const ofText = `/ ${totalEnemies}`;
   ctx.font = "400 10px VT323";
-  const fw = ctx.measureText('/ 6').width;
+  const fw = ctx.measureText(ofText).width;
   const padX = 4, gapA = 3, gapB = 2;
   const sw = Math.ceil(padX * 2 + lw + gapA + Math.max(nw, 6) + gapB + fw);
   const sy = 17, sh = 16;
@@ -1866,7 +2127,33 @@ function drawHudTopLeft(ctx) {
   ctx.fillText(num, nx, midY);
   ctx.font = "400 10px VT323";
   ctx.fillStyle = HUDC.light;
-  ctx.fillText('/ 6', nx + Math.max(nw, 6) + gapB, midY);
+  ctx.fillText(ofText, nx + Math.max(nw, 6) + gapB, midY);
+
+  // Contador de flechas: mesmo estilo dos outros blocos, com ícone.
+  const ammo = player ? player.arrows : 0;
+  const now = performance.now();
+  const ammoLabel = 'FLECHAS';
+  ctx.font = "400 4px 'Press Start 2P'";
+  const alw = ctx.measureText(ammoLabel).width;
+  ctx.font = "700 11px Silkscreen";
+  const anum = String(ammo);
+  const anw = ctx.measureText(anum).width;
+  const iconW = 7;
+  const aw = Math.ceil(padX * 2 + alw + gapA + iconW + gapB + Math.max(anw, 5));
+  const ax = 8 + sw + 4;
+  const flash = now - (hudState.ammoFlashAt || 0) < 280;
+  drawHudBox(ctx, ax, sy, aw, sh, flash ? HUDC.gold : HUDC.border, HUDC.bg);
+  ctx.textBaseline = 'middle';
+  ctx.font = "400 4px 'Press Start 2P'";
+  ctx.fillStyle = ammo === 0 ? '#d96a59' : HUDC.border;
+  ctx.fillText(ammoLabel, ax + padX, midY);
+  const amx = ax + padX + alw + gapA;
+  drawBitmap(ctx, HUD_ARROW_BMP, amx, midY - 3, ammo === 0 ? '#d96a59' : HUDC.cream);
+  ctx.font = "700 11px Silkscreen";
+  ctx.fillStyle = HUDC.dark;
+  ctx.fillText(anum, amx + iconW + gapB + 1, midY + 1);
+  ctx.fillStyle = ammo === 0 ? '#ff5a4a' : HUDC.gold;
+  ctx.fillText(anum, amx + iconW + gapB, midY);
 
   const soundY = sy + sh + 3;
   ctx.font = "700 5px Silkscreen";
@@ -1956,6 +2243,7 @@ function drawHudTopRight(ctx, w, now) {
 }
 
 function drawHudReticle(ctx, w, h) {
+  if (player && player.gliding) return;
   const cx = Math.floor(w / 2), cy = Math.floor(h / 2);
   const size = hudState.reticleAiming ? 10 : 12;
   const half = size >> 1;
@@ -2170,6 +2458,24 @@ function drawWorldMap(ctx, w, h, now) {
     ctx.stroke();
   }
 
+  // Árvores gigantes: marcos verdes; a do centro é o Comando.
+  for (const t of verticalWorld.trees) {
+    const tx = mapX(t.x), tz = mapZ(t.z);
+    ctx.beginPath();
+    ctx.arc(tx, tz, t.command ? 10 : 7, 0, Math.PI * 2);
+    ctx.fillStyle = t.command ? 'rgba(104, 128, 70, 0.9)' : 'rgba(72, 102, 62, 0.8)';
+    ctx.fill();
+    ctx.strokeStyle = t.command ? '#ffd36a' : '#91aa7a';
+    ctx.lineWidth = t.command ? 2 : 1;
+    ctx.stroke();
+    if (t.command) {
+      ctx.beginPath();
+      ctx.arc(tx, tz, 3, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffd36a';
+      ctx.fill();
+    }
+  }
+
   // locais numerados
   LANDMARKS.forEach((lm, i) => {
     const x = mapX(lm.x), z = mapZ(lm.z);
@@ -2190,7 +2496,7 @@ function drawWorldMap(ctx, w, h, now) {
 
   // arqueiros + cones de visão (mostra o alcance real; diminui ao agachar)
   for (const e of enemies) {
-    if (!e.alive) continue;
+    if (!e.alive || e.anchored) continue;
     const ex = mapX(e.pos.x), ez = mapZ(e.pos.z);
     const range = enemyVisionRange(e) * sc;
     const dirA = Math.atan2(Math.cos(e.yaw), Math.sin(e.yaw));
@@ -2255,11 +2561,13 @@ function drawWorldMap(ctx, w, h, now) {
   ctx.strokeStyle = '#ffb463'; ctx.lineWidth = 1; ctx.strokeRect(sx + 1, my + 37, 6, 6);
   ctx.fillStyle = '#f4ead4'; ctx.fillText('CAMPO DE VISÃO', sx + 12, my + 34);
 
+  ctx.beginPath(); ctx.arc(sx + 4, my + 49, 4, 0, Math.PI * 2); ctx.fillStyle = '#6d8e5f'; ctx.fill();
+  ctx.font = "400 12px VT323"; ctx.fillStyle = '#f4ead4'; ctx.fillText('ÁRVORE GIGANTE', sx + 12, my + 42);
   ctx.font = "400 5px 'Press Start 2P'"; ctx.fillStyle = '#ffd36a';
-  ctx.fillText('LOCAIS', sx, my + 58);
+  ctx.fillText('LOCAIS', sx, my + 64);
   ctx.font = "400 12px VT323";
   LANDMARKS.forEach((lm, i) => {
-    const yy = my + 70 + i * 13;
+    const yy = my + 76 + i * 13;
     ctx.fillStyle = '#ffd36a';
     ctx.fillText(`${i + 1}`, sx, yy);
     ctx.fillStyle = '#f4ead4';
@@ -2358,7 +2666,7 @@ function buildMinimapPaper() {
   g.fillRect(0, 0, MM_SIZE, MM_SIZE);
   // vegetação rabiscada
   for (const c0 of world.colliders) {
-    if (c0.r > 1.15) continue;
+    if (c0.r > 1.15 || c0.r < 0.2) continue;
     const x = MM_CX + c0.x * MM_SCALE;
     const y = MM_CY + c0.z * MM_SCALE;
     if (Math.hypot(x - MM_CX, y - MM_CY) > MM_R - 1) continue;
@@ -2452,6 +2760,20 @@ function buildMinimapPaper() {
   return c;
 }
 
+function drawHudGliderPrompt(ctx, w, h, now) {
+  if (!canGrabGlider()) return;
+  const text = 'E  PEGAR O PLANADOR';
+  ctx.font = "700 5px Silkscreen";
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const tw = Math.ceil(ctx.measureText(text).width);
+  const bw = tw + 16, bh = 14;
+  const bx = Math.round((w - bw) / 2), by = h - 48 + Math.round(Math.sin(now * 0.004) * 1.2);
+  drawHudBox(ctx, bx, by, bw, bh, HUDC.gold, HUDC.bg, 2, 2);
+  ctx.fillStyle = HUDC.light;
+  ctx.fillText(text, bx + 8, by + bh / 2 + 0.5);
+}
+
 function drawHudMinimap(ctx, vw, vh, now) {
   if (!player) return;
   if (!mmPaper) mmPaper = buildMinimapPaper();
@@ -2474,9 +2796,19 @@ function drawHudMinimap(ctx, vw, vh, now) {
   ctx.arc(cx, cy, MM_R, 0, Math.PI * 2);
   ctx.clip();
 
+  // As gigantes aparecem como manchas de copa; a central com ponto dourado.
+  for (const t of verticalWorld.trees) {
+    const tx = cx + t.x * MM_SCALE, tz = cy + t.z * MM_SCALE;
+    ctx.beginPath();
+    ctx.arc(tx, tz, t.command ? 3.2 : 2.1, 0, Math.PI * 2);
+    ctx.fillStyle = t.command ? 'rgba(85, 112, 67, 0.85)' : 'rgba(77, 103, 65, 0.7)';
+    ctx.fill();
+    if (t.command) { ctx.fillStyle = '#b58636'; ctx.fillRect(tx - 0.7, tz - 0.7, 1.4, 1.4); }
+  }
+
   // Cones de visão dos inimigos: o alcance REAL (encolhe quando você agacha).
   for (const e of enemies) {
-    if (!e.alive) continue;
+    if (!e.alive || e.anchored) continue;
     const ex = cx + e.pos.x * MM_SCALE, ez = cy + e.pos.z * MM_SCALE;
     const range = enemyVisionRange(e) * MM_SCALE;
     const dirA = Math.atan2(Math.cos(e.yaw), Math.sin(e.yaw));
@@ -2584,6 +2916,7 @@ function drawHud() {
   drawHudTopRight(ctx, vw, now);
   drawHudReticle(ctx, vw, vh);
   if (hudState.chargeShow) drawHudCharge(ctx, vw, vh, now);
+  drawHudGliderPrompt(ctx, vw, vh, now);
   drawHudToast(ctx, vw, vh, now, 0);
   drawHudVignette(ctx, vw, vh, now);
   drawHudHitmarker(ctx, vw, vh, now);
@@ -2593,8 +2926,10 @@ function drawHud() {
 
 // ---- Tiros ---------------------------------------------------------------
 function releaseArrow() {
-  if (state.mode !== 'playing' || player.dead || player.fainted || state.endTimer > 0) return;
+  if (state.mode !== 'playing' || player.dead || player.fainted || player.gliding || state.endTimer > 0) return;
   if (!player.charging) return;
+  if (player.arrows <= 0) { player.charging = false; player.charge = 0; return; }
+  player.arrows -= 1;
   const ratio = clamp(player.charge / MAX_CHARGE, 0, 1);
   const speed = lerp(CHARGE_MIN_SPEED, CHARGE_MAX_SPEED, ratio);
   player.charging = false;
@@ -2614,7 +2949,7 @@ function releaseArrow() {
 }
 
 function tryShove() {
-  if (state.mode !== 'playing' || player.dead || player.fainted || state.endTimer > 0) return;
+  if (state.mode !== 'playing' || player.dead || player.fainted || player.gliding || state.endTimer > 0) return;
   if (player.shoveCooldown > 0) return;
   player.shoveCooldown = SHOVE_COOLDOWN;
   player.shoveTimer = 0.22;
@@ -2629,7 +2964,7 @@ function tryShove() {
     const dx = e.pos.x - player.pos.x;
     const dz = e.pos.z - player.pos.z;
     const dist = Math.hypot(dx, dz);
-    if (dist > SHOVE_RANGE) continue;
+    if (dist > SHOVE_RANGE || Math.abs(e.pos.y - player.pos.y) > 2.0) continue;
     const fwd = (dx * fx + dz * fz) / (dist || 1);
     if (fwd < 0.1) continue;
     const nx = dx / (dist || 1);
@@ -2905,7 +3240,7 @@ function overlayMarkup(kind) {
         ${menuItem('help', 'Como jogar')}
         ${menuItem('sound', '<span class="sound-label">som ligado</span>')}
       </nav>
-      <div class="ui-footer"><span>6 ARQUEIROS · 5 CORAÇÕES</span>${uiFooterHint()}</div>
+      <div class="ui-footer"><span>${enemies.length || 6} ARQUEIROS · 5 CORAÇÕES</span>${uiFooterHint()}</div>
     </div>`;
   }
   if (kind === 'help') {
@@ -2921,6 +3256,7 @@ function overlayMarkup(kind) {
             <p><b>Soltar direito</b> atira a flecha</p>
             <p><b>Botão esquerdo</b> empurra</p>
             <p><b>Shift</b> dash · <b>Espaço</b> pula</p>
+            <p><b>E</b> pega o planador no topo da árvore central</p>
             <p><b>Esc</b> pausa · <b>R</b> reinicia · <b>M</b> som</p>
             <p><b>Tab</b> mapa · <b>C</b> furtivo</p>
           </div>
@@ -2935,7 +3271,7 @@ function overlayMarkup(kind) {
             <p><b>Select</b> mapa · segure <b>L3</b> furtivo</p>
           </div>
         </div>
-        <div class="ui-help-warn">Prender a respiração por 2,5 s faz o arqueiro desmaiar.</div>
+        <div class="ui-help-warn">Cada flecha conta: 8 no início, 1 por inimigo derrubado e montes extras nas cabanas. Prender a respiração por 2,5 s faz o arqueiro desmaiar.</div>
       </div>
       <nav class="menu-list ui-help-nav" role="menu">
         ${menuItem('back', 'Voltar', true)}
@@ -3021,6 +3357,9 @@ function resetGame() {
   for (const e of enemies) e.reset();
   for (const a of arrows) removeArrow(a);
   arrows.length = 0;
+  clearArrowPickups();
+  verticalWorld.reset();
+  for (const c of verticalWorld.arrowCaches) dropArrowPickup(c.x, c.y, c.z, c.amount, 'cache');
   for (const p of particles) {
     scene.remove(p.mesh);
     p.mesh.material.dispose();
@@ -3131,6 +3470,9 @@ function onKeyDown(e) {
   if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && state.mode === 'playing' && !wasDown) {
     player.dash();
   }
+  if (e.code === 'KeyE' && state.mode === 'playing' && !e.repeat) {
+    tryGrabGlider();
+  }
   if (e.code === 'KeyM') {
     audio.init();
     audio.toggle();
@@ -3153,9 +3495,26 @@ function onMouseMove(e) {
   }
 }
 
+function canGrabGlider() {
+  if (!player || !verticalWorld.glider.available || player.gliding || player.dead || player.fainted) return false;
+  const g = verticalWorld.glider;
+  if (Math.abs(player.pos.y - g.topY) > 0.85) return false;
+  const dx = player.pos.x - g.dock.x, dz = player.pos.z - g.dock.z;
+  return dx * dx + dz * dz < (g.radius + 1.45) * (g.radius + 1.45);
+}
+
+function tryGrabGlider() {
+  if (canGrabGlider()) player.startGlide();
+}
+
 function beginCharge() {
-  if (state.mode !== 'playing' || state.endTimer > 0 || player.dead || player.fainted) return;
+  if (state.mode !== 'playing' || state.endTimer > 0 || player.dead || player.fainted || player.gliding) return;
   if (player.charging) return;
+  if (player.arrows <= 0) {
+    hudState.ammoFlashAt = performance.now();
+    audio.empty();
+    return;
+  }
   player.charging = true;
   player.charge = 0;
   audio.draw();
@@ -3172,7 +3531,7 @@ function endCharge() {
 }
 
 function onMouseDown(e) {
-  if (state.mode !== 'playing' || state.endTimer > 0 || player.dead || player.fainted) return;
+  if (state.mode !== 'playing' || state.endTimer > 0 || player.dead || player.fainted || player.gliding) return;
   if (e.button === 0) tryShove();
   if (e.button === 2) beginCharge();
 }
@@ -3336,6 +3695,7 @@ function loop(now) {
     updateSunlight(player.pos);
     updateEnemies(dt, time, true);
     updateArrows(dt);
+    updateArrowPickups(dt, time);
     updateParticles(dt);
     updateDiscovery();
     updateReticle();
@@ -3352,6 +3712,7 @@ function loop(now) {
   audio.setCombat(anyAlerted);
   audio.setMenu(state.mode === 'menu' || state.mode === 'won' || state.mode === 'lost');
   world.updateAmbient(dt, time, camera);
+  verticalWorld.update(dt, time);
   audio.updateAmbient(time, realDt);
   updateCozyHud();
   renderPS1(time);
@@ -3378,7 +3739,7 @@ function updateReticle() {
 }
 
 function updateChargeBar() {
-  if (player && player.charging && state.mode === 'playing' && !player.dead && state.endTimer <= 0) {
+  if (player && player.charging && !player.gliding && state.mode === 'playing' && !player.dead && state.endTimer <= 0) {
     hudState.chargeShow = true;
     hudState.chargeRatio = clamp(player.charge / MAX_CHARGE, 0, 1);
   } else {
@@ -3392,6 +3753,7 @@ function init() {
   initPs1Fx();
   player = new Player();
   ARCHER_SPAWNS.forEach((s, i) => enemies.push(new Archer(s, i)));
+  verticalWorld.enemySpawns.forEach((s, i) => enemies.push(new Archer(s, ARCHER_SPAWNS.length + i)));
   updateHUD();
   updateSoundLabels();
   setHudDate();
@@ -3469,6 +3831,10 @@ function startGameApp() {
     pad: gamepad.connected,
     killCam: !!killCam,
     crouching: !!(player && player.crouching),
+    ammo: player ? player.arrows : 0,
+    pickups: arrowPickups.length,
+    gliding: !!(player && player.gliding),
+    gliderAvailable: !!verticalWorld.glider.available,
   }),
   teleport: (x, z) => {
     player.pos.set(x, playerGroundHeight(x, z), z);
@@ -3505,6 +3871,7 @@ function startGameApp() {
   audio,
   player,
   enemies,
+  vertical: verticalWorld,
   };
 }
 
