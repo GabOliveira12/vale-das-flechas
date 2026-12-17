@@ -8,9 +8,10 @@ import { removeArrow, clearArrowPickups } from '../arrows.js';
 import { hideTutorialTip, updateHUD } from '../hud.js';
 import { BASE_FOV, camDistBase } from '../config.js';
 import { setActiveLevel } from './level-runtime.js';
-import { PHASE_DEFS, createPlaceholderLevel } from './placeholders.js';
+import { PHASE_DEFS } from './placeholders.js';
 import { createPoraoLevel } from './porao.js';
 import { createCasaLevel } from './casa.js';
+import { createFlorestaLevel } from './floresta.js';
 
 function addFade() {
   const el = document.createElement('div');
@@ -100,7 +101,7 @@ export function createLevelManager({ valeRoot, valeLevel }) {
     state.campaign.unlocked = {};
     state.campaign.flags = {};
 
-    const level = index === 0 ? createPoraoLevel() : index === 1 ? createCasaLevel() : createPlaceholderLevel(index);
+    const level = index === 0 ? createPoraoLevel() : index === 1 ? createCasaLevel() : createFlorestaLevel();
     shared.scene.add(level.root);
     current = level;
     setActiveLevel(level);

@@ -90,8 +90,36 @@ await page.waitForFunction(() => {
 }, null, { timeout: 5000 });
 const floresta = await page.evaluate(() => window.__campaign.getState());
 check(floresta.name === 'Floresta', 'a terceira fase deveria se chamar Floresta');
+const forestLevel = await page.evaluate(() => {
+  const l = window.__vale.debug.getLevel();
+  return {
+    id: l.id,
+    floorY: l.floorY,
+    ground: l.groundAt(0, 0),
+    terrain: l.terrainAt(0, 0),
+    water: l.waterAt(0, 0),
+    playerY: window.__vale.getState().playerPos.y,
+    colliders: l.colliders.length,
+    boxes: l.colliders.every((c) => c.kind === 'box'),
+    posts: l.posts?.length,
+    fog: l.atmosphere?.fog || null,
+    sharesValeColliders: l.colliders === window.__vale.world.colliders,
+    sharesValeSurfaces: l.surfaces === window.__vale.vertical.surfaces,
+    boundCenter: l.bounds.contains(0, 0),
+    boundEdge: l.bounds.contains(15.5, 0),
+  };
+});
+check(forestLevel.id === 'floresta' && forestLevel.floorY === 10.2 && forestLevel.ground === 10.2 && forestLevel.terrain === 10.2,
+  'a Floresta deveria usar piso próprio em y=10,2');
+check(forestLevel.water === 0 && Math.abs(forestLevel.playerY - 10.2) < 0.01, 'o jogador deveria nascer no chão da clareira');
+check(forestLevel.colliders > 0 && forestLevel.colliders <= 180 && forestLevel.boxes, 'a Floresta deveria ter no máximo 180 AABBs de obstáculo');
+check(forestLevel.posts === 4, 'a Floresta deveria expor os quatro postos da máscara');
+check(forestLevel.fog && forestLevel.fog.near === 14 && forestLevel.fog.far === 42, 'a Floresta deveria aplicar a névoa verde da Fase 3');
+check(forestLevel.sharesValeColliders === false && forestLevel.sharesValeSurfaces === false,
+  'a Floresta não deveria usar o terreno/colisores do vale');
+check(forestLevel.boundCenter === true && forestLevel.boundEdge === false, 'o limite circular da clareira deveria ser próprio');
 
-// O advance final chama a vitória (placeholder da asa-delta da Etapa 2).
+// O advance final chama a vitória (a asa-delta real entra na Etapa 7).
 check(await page.evaluate(() => window.__campaign.advance()), 'o advance final deveria iniciar a transição de vitória');
 await page.waitForFunction(() => window.__campaign.getState().mode === 'won', null, { timeout: 6000 });
 check(await page.evaluate(() => window.__campaign.getState().completed === true), 'a campanha deveria marcar completed ao final da Floresta');

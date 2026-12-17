@@ -7,7 +7,7 @@ import {
 } from '../config.js';
 import { shared } from '../state.js';
 
-function makeCircularBounds(radius) {
+export function createCircularBounds(radius) {
   return {
     contains(x, z, margin = 0) {
       return Math.hypot(x, z) <= radius + margin;
@@ -54,7 +54,7 @@ export function createLevelRuntime(spec) {
     spawn: null, exit: null, root: null, atmosphere: null,
     colliders: [], surfaces: [], targets: [],
     groundAt: () => 0, surfaceAt: () => 0, terrainAt: () => 0, waterAt: () => 0,
-    bounds: makeCircularBounds(PLAY_RADIUS),
+    bounds: createCircularBounds(PLAY_RADIUS),
     onArrowHit: null, interact: null,
     update() {}, reset() {}, dispose() {},
     ...spec,
@@ -86,7 +86,7 @@ export function createValeLevelRuntime() {
     surfaceAt: surfaceHeight,
     terrainAt: terrainHeight,
     waterAt: waterDepth,
-    bounds: makeCircularBounds(PLAY_RADIUS),
+    bounds: createCircularBounds(PLAY_RADIUS),
   });
 }
 

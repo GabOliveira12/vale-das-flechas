@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node tests/campaign-maps.test.mjs && node tests/smoke.mjs && node tests/level-runtime.mjs && node tests/campaign-manager.mjs && node tests/casa-phase.mjs"
+    "test": "node tests/campaign-maps.test.mjs && node tests/phase3-mask.test.mjs && node tests/smoke.mjs && node tests/level-runtime.mjs && node tests/campaign-manager.mjs && node tests/casa-phase.mjs",
+    "mask:phase3": "node tools/build-phase3-mask.mjs"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.3.2",
@@ -16,5 +17,9 @@
     "esbuild": "^0.28.2",
     "playwright-core": "^1.66.0",
     "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "jpeg-js": "^0.4.4",
+    "pngjs": "^7.0.0"
   }
 }
