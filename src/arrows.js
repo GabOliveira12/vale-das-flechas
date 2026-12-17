@@ -7,6 +7,7 @@ import {
 import { state, enemies, arrows, arrowPickups, shared, hooks } from './state.js';
 import { spawnBurst } from './particles.js';
 import { firstSolidHit } from './collision.js';
+import { hudState } from './hud.js';
 
 // ---- Flechas -------------------------------------------------------------
 const ARROW_GEO = (() => {
@@ -133,10 +134,10 @@ export function updateArrowPickups(dt, time) {
     const dy = p.baseY - shared.player.pos.y;
     if (dx * dx + dz * dz < 1.22 * 1.22 && Math.abs(dy) < 1.85) {
       shared.player.arrows += p.amount;
+      removeArrowPickup(i);
       shared.audio.pickupArrow();
       spawnBurst(new THREE.Vector3(p.x, p.baseY + 0.2, p.z), [0xffe09a, 0xfff3c0, 0xd7a94e], 7, { speed: 1.8, gravity: -3.5, life: 0.45 });
       hudState.ammoFlashAt = performance.now();
-      removeArrowPickup(i);
     }
   }
 }

@@ -40873,509 +40873,6 @@ void main() {
     return firstSolidHit(a, b) !== null;
   }
 
-  // src/arrows.js
-  var ARROW_GEO = (() => {
-    const shaft = new CylinderGeometry(0.02, 0.02, 0.7, 5);
-    const tip = new ConeGeometry(0.05, 0.16, 4);
-    const fletch = new BoxGeometry(0.06, 0.14, 0.012);
-    return { shaft, tip, fletch };
-  })();
-  function makeArrowMaterials(palette) {
-    return {
-      shaft: new MeshStandardMaterial({ color: palette.arrow, roughness: 0.6 }),
-      tip: new MeshStandardMaterial({ color: palette.arrowTip, roughness: 0.3, metalness: 0.4 }),
-      fletch: new MeshStandardMaterial({ color: palette.fletch, roughness: 0.8 }),
-      glow: new MeshBasicMaterial({ color: palette.eyeGlow, transparent: true, opacity: 0.85 })
-    };
-  }
-  var PLAYER_ARROW_MAT = makeArrowMaterials({
-    arrow: 14272413,
-    arrowTip: 13489884,
-    fletch: 15524811,
-    eyeGlow: 16774080
-  });
-  var ENEMY_ARROW_MAT = makeArrowMaterials({
-    arrow: 7030320,
-    arrowTip: 13225168,
-    fletch: 9187876,
-    eyeGlow: 16747068
-  });
-  function createArrowMesh(owner) {
-    const mats = owner === "player" ? PLAYER_ARROW_MAT : ENEMY_ARROW_MAT;
-    const g = new Group();
-    const shaft = new Mesh(ARROW_GEO.shaft, mats.shaft);
-    shaft.rotation.x = Math.PI / 2;
-    shaft.position.z = 0.05;
-    g.add(shaft);
-    const tip = new Mesh(ARROW_GEO.tip, mats.tip);
-    tip.rotation.x = Math.PI / 2;
-    tip.position.z = 0.46;
-    g.add(tip);
-    const fl1 = new Mesh(ARROW_GEO.fletch, mats.fletch);
-    fl1.position.set(0.05, 0, -0.28);
-    g.add(fl1);
-    const fl2 = new Mesh(ARROW_GEO.fletch, mats.fletch);
-    fl2.position.set(-0.05, 0, -0.28);
-    fl2.rotation.y = Math.PI / 2;
-    g.add(fl2);
-    const glow = new Mesh(new SphereGeometry(0.06, 6, 5), mats.glow);
-    glow.position.z = 0.5;
-    g.add(glow);
-    return g;
-  }
-  function makeTrail(color) {
-    const N = 6;
-    const geo = new BufferGeometry();
-    const pos = new Float32Array(N * 3);
-    geo.setAttribute("position", new BufferAttribute(pos, 3));
-    const mat = new LineBasicMaterial({ color, transparent: true, opacity: 0.5, depthWrite: false, blending: AdditiveBlending });
-    const line = new Line(geo, mat);
-    line.frustumCulled = false;
-    return { line, pos, N, history: [] };
-  }
-  var PICKUP_HALO_GEO = new RingGeometry(0.36, 0.5, 18);
-  var PICKUP_HALO_MAT = new MeshBasicMaterial({ color: 16765557, transparent: true, opacity: 0.55, side: DoubleSide, depthWrite: false });
-  function dropArrowPickup(x, floorY, z, amount = 1, source = "enemy") {
-    const y = hooks.supportHeightAt(x, z, floorY + 0.45);
-    const g = new Group();
-    g.position.set(x, y + 0.05, z);
-    const shown = Math.min(4, Math.max(1, amount));
-    for (let i = 0; i < shown; i++) {
-      const a = createArrowMesh("player");
-      a.rotation.y = i / shown * Math.PI * 2 + 0.4;
-      a.rotation.x = -0.08;
-      a.position.x = Math.sin(a.rotation.y) * 0.12;
-      a.position.z = Math.cos(a.rotation.y) * 0.12;
-      a.scale.setScalar(amount > 1 ? 1.05 : 1.25);
-      g.add(a);
-    }
-    const halo = new Mesh(PICKUP_HALO_GEO, PICKUP_HALO_MAT);
-    halo.rotation.x = -Math.PI / 2;
-    halo.position.y = -0.01;
-    g.add(halo);
-    const glint = new Mesh(new OctahedronGeometry(0.085, 0), new MeshBasicMaterial({ color: 16770720 }));
-    glint.position.y = 0.22;
-    g.add(glint);
-    g.userData.halo = halo;
-    g.userData.glint = glint;
-    shared.scene.add(g);
-    arrowPickups.push({
-      group: g,
-      x,
-      z,
-      baseY: y + 0.05,
-      amount,
-      source,
-      phase: Math.random() * Math.PI * 2,
-      age: 0
-    });
-  }
-  function removeArrowPickup(i) {
-    const p = arrowPickups[i];
-    shared.scene.remove(p.group);
-    arrowPickups.splice(i, 1);
-  }
-  function clearArrowPickups() {
-    for (let i = arrowPickups.length - 1; i >= 0; i--) removeArrowPickup(i);
-  }
-  function updateArrowPickups(dt, time) {
-    for (let i = arrowPickups.length - 1; i >= 0; i--) {
-      const p = arrowPickups[i];
-      p.age += dt;
-      p.group.rotation.y += dt * 0.7;
-      p.group.position.y = p.baseY + Math.sin(time * 2.1 + p.phase) * 0.055;
-      const halo = p.group.userData.halo;
-      if (halo) halo.scale.setScalar(0.92 + Math.sin(time * 3 + p.phase) * 0.1);
-      const glint = p.group.userData.glint;
-      if (glint) {
-        glint.position.y = 0.22 + Math.sin(time * 2.6 + p.phase) * 0.035;
-        glint.rotation.y += dt * 2;
-      }
-      if (!shared.player || shared.player.dead) continue;
-      const dx = p.x - shared.player.pos.x, dz = p.z - shared.player.pos.z;
-      const dy = p.baseY - shared.player.pos.y;
-      if (dx * dx + dz * dz < 1.22 * 1.22 && Math.abs(dy) < 1.85) {
-        shared.player.arrows += p.amount;
-        shared.audio.pickupArrow();
-        spawnBurst(new Vector3(p.x, p.baseY + 0.2, p.z), [16769178, 16774080, 14133582], 7, { speed: 1.8, gravity: -3.5, life: 0.45 });
-        hudState.ammoFlashAt = performance.now();
-        removeArrowPickup(i);
-      }
-    }
-  }
-  function spawnArrow(owner, origin, dir, speed, gravity, damage, source) {
-    const mesh = createArrowMesh(owner);
-    mesh.position.copy(origin);
-    mesh.quaternion.setFromUnitVectors(FORWARD, dir);
-    shared.scene.add(mesh);
-    const trail = makeTrail(owner === "player" ? 16774080 : 16747068);
-    trail.history = [origin.clone()];
-    shared.scene.add(trail.line);
-    arrows.push({ owner, mesh, trail, vel: dir.clone().multiplyScalar(speed), gravity, damage, source, life: 5, stuck: false, stuckT: 0, path: [origin.clone()], age: 0, flybyPlayed: false });
-  }
-  function updateTrail(a) {
-    const t = a.trail;
-    t.history.unshift(a.mesh.position.clone());
-    if (t.history.length > t.N) t.history.pop();
-    const last2 = t.history[t.history.length - 1];
-    for (let i = 0; i < t.N; i++) {
-      const p = t.history[i] || last2;
-      t.pos[i * 3] = p.x;
-      t.pos[i * 3 + 1] = p.y;
-      t.pos[i * 3 + 2] = p.z;
-    }
-    t.line.geometry.attributes.position.needsUpdate = true;
-  }
-  function removeArrow(a) {
-    if (shared.killCam && shared.killCam.arrow === a) shared.killCam = null;
-    shared.scene.remove(a.mesh);
-    shared.scene.remove(a.trail.line);
-    a.trail.line.geometry.dispose();
-    a.trail.line.material.dispose();
-  }
-  function solveBallistic(origin, target, speed, gravity) {
-    const dx = target.x - origin.x;
-    const dy = target.y - origin.y;
-    const dz = target.z - origin.z;
-    const d = Math.hypot(dx, dz);
-    if (d < 1e-3) return new Vector3(0, 1, 0);
-    const dir = new Vector3(dx / d, 0, dz / d);
-    const disc = speed * speed * speed * speed - gravity * (gravity * d * d + 2 * dy * speed * speed);
-    if (disc < 0) {
-      return new Vector3(dx, dy, dz).normalize();
-    }
-    const tan = (speed * speed - Math.sqrt(disc)) / (gravity * d);
-    const cos = 1 / Math.sqrt(1 + tan * tan);
-    const sin = tan * cos;
-    return dir.multiplyScalar(cos).add(new Vector3(0, sin, 0)).normalize();
-  }
-  function segmentHitsSphere(a, b, center, radius) {
-    const abx = b.x - a.x;
-    const aby = b.y - a.y;
-    const abz = b.z - a.z;
-    const len2 = abx * abx + aby * aby + abz * abz || 1;
-    const t = clamp2(((center.x - a.x) * abx + (center.y - a.y) * aby + (center.z - a.z) * abz) / len2, 0, 1);
-    const cx = a.x + abx * t - center.x;
-    const cy = a.y + aby * t - center.y;
-    const cz = a.z + abz * t - center.z;
-    return cx * cx + cy * cy + cz * cz <= radius * radius;
-  }
-  function arrowHitsCharacter(prev, next, pos, torsoY, torsoR, headY, headR) {
-    const head = new Vector3(pos.x, pos.y + headY, pos.z);
-    if (segmentHitsSphere(prev, next, head, headR)) return { hit: true, head: true };
-    const torso = new Vector3(pos.x, pos.y + torsoY, pos.z);
-    if (segmentHitsSphere(prev, next, torso, torsoR)) return { hit: true, head: false };
-    return { hit: false, head: false };
-  }
-  function computeAimDistance(origin, dir) {
-    let best = 70;
-    for (let t = 2; t <= 70; t += 0.5) {
-      const p = new Vector3().copy(origin).addScaledVector(dir, t);
-      if (p.y <= surfaceHeight(p.x, p.z) + 0.05) {
-        best = t;
-        break;
-      }
-    }
-    for (const e of enemies) {
-      if (!e.alive) continue;
-      const p = e.pos;
-      for (const [oy, r] of [[1.2, 0.55], [1.9, 0.38]]) {
-        const c = new Vector3(p.x, p.y + oy, p.z);
-        const t = raySphere(origin, dir, c, r);
-        if (t > 0 && t < best) best = t;
-      }
-    }
-    return best;
-  }
-  function raySphere(origin, dir, center, radius) {
-    const ox = origin.x - center.x;
-    const oy = origin.y - center.y;
-    const oz = origin.z - center.z;
-    const b = ox * dir.x + oy * dir.y + oz * dir.z;
-    const c = ox * ox + oy * oy + oz * oz - radius * radius;
-    const disc = b * b - c;
-    if (disc < 0) return -1;
-    const t = -b - Math.sqrt(disc);
-    return t > 0 ? t : -1;
-  }
-  function spatialVolume(dist) {
-    return clamp2(1 - dist / 55, 0, 1);
-  }
-  function updateArrows(dt) {
-    for (let i = arrows.length - 1; i >= 0; i--) {
-      const a = arrows[i];
-      if (a.stuck) {
-        a.stuckT -= dt;
-        if (a.stuckT <= 0) {
-          removeArrow(a);
-          arrows.splice(i, 1);
-        }
-        continue;
-      }
-      a.age = (a.age || 0) + dt;
-      if (!a.flybyPlayed) {
-        if (a.owner === "player" && a.age > 0.06) {
-          shared.audio.arrowFlyby(0.75);
-          a.flybyPlayed = true;
-        } else if (a.owner !== "player") {
-          const pd = Math.hypot(shared.player.pos.x - a.mesh.position.x, shared.player.pos.z - a.mesh.position.z);
-          if (pd < 11) {
-            shared.audio.arrowFlyby(spatialVolume(pd) * 0.85);
-            a.flybyPlayed = true;
-          }
-        }
-      }
-      const prev = a.mesh.position.clone();
-      a.vel.y -= a.gravity * dt;
-      const next = prev.clone().addScaledVector(a.vel, dt);
-      const solidHit = firstSolidHit(prev, next);
-      const hitEnd = solidHit || next;
-      let hit = false;
-      let replayStarted = false;
-      if (a.owner === "player") {
-        for (const e of enemies) {
-          if (!e.alive) continue;
-          const res = arrowHitsCharacter(prev, hitEnd, e.pos, 1.2, 0.55, 1.9, 0.38);
-          if (res.hit) {
-            const dmg = res.head ? 100 : 50;
-            if (res.head && e.hp <= dmg) {
-              hooks.startHeadshotReplay(a, e, dmg, hitEnd);
-              arrows.splice(i, 1);
-              replayStarted = true;
-              break;
-            }
-            e.takeDamage(dmg, hitEnd, res.head);
-            state.hits++;
-            hooks.hitmarker();
-            hit = true;
-            break;
-          }
-        }
-      } else if (!shared.player.dead && state.endTimer <= 0) {
-        const res = arrowHitsCharacter(prev, hitEnd, shared.player.pos, 1.25, 0.6, 1.95, 0.42);
-        if (res.hit) {
-          shared.player.takeHit(res.head ? 2 : 1);
-          hit = true;
-        }
-      }
-      if (replayStarted) continue;
-      if (hit) {
-        spawnBurst(hitEnd, a.owner === "player" ? [16769146, 16774080] : [16747068, 16730666], 6);
-        removeArrow(a);
-        arrows.splice(i, 1);
-        continue;
-      }
-      if (solidHit) {
-        spawnBurst(solidHit, [11049586, 8090722], 4, { gravity: -6, speed: 1.8 });
-        if (shared.killCam && shared.killCam.arrow === a) shared.killCam = null;
-        a.stuck = true;
-        a.stuckT = 2.2;
-        a.mesh.position.copy(solidHit);
-        a.trail.line.visible = false;
-        continue;
-      }
-      const sy = surfaceHeight(next.x, next.z);
-      if (next.y <= sy + 0.05) {
-        if (waterDepth(next.x, next.z) > 0.1) {
-          spawnBurst(new Vector3(next.x, sy + 0.1, next.z), [10148048, 14217454], 5, { gravity: -6, speed: 2.4 });
-        } else {
-          spawnBurst(new Vector3(next.x, sy + 0.05, next.z), [11049586, 8090722], 4, { gravity: -6, speed: 1.8 });
-        }
-        if (shared.killCam && shared.killCam.arrow === a) shared.killCam = null;
-        a.stuck = true;
-        a.stuckT = 2.2;
-        a.mesh.position.copy(next);
-        a.mesh.position.y = sy + 0.04;
-        a.trail.line.visible = false;
-        continue;
-      }
-      if (Math.hypot(next.x, next.z) > PLAY_RADIUS + 4) {
-        removeArrow(a);
-        arrows.splice(i, 1);
-        continue;
-      }
-      a.life -= dt;
-      if (a.life <= 0) {
-        removeArrow(a);
-        arrows.splice(i, 1);
-        continue;
-      }
-      a.mesh.position.copy(next);
-      a.mesh.quaternion.setFromUnitVectors(FORWARD, a.vel.clone().normalize());
-      if (a.path) {
-        a.path.push(next.clone());
-        if (a.path.length > 90) a.path.shift();
-      }
-      updateTrail(a);
-    }
-  }
-  function releaseArrow() {
-    if (state.mode !== "playing" || shared.player.dead || shared.player.fainted || shared.player.gliding || state.endTimer > 0) return;
-    if (!shared.player.charging) return;
-    if (shared.player.arrows <= 0) {
-      shared.player.charging = false;
-      shared.player.charge = 0;
-      return;
-    }
-    shared.player.arrows -= 1;
-    const ratio = clamp2(shared.player.charge / MAX_CHARGE, 0, 1);
-    const speed = lerp2(CHARGE_MIN_SPEED, CHARGE_MAX_SPEED, ratio);
-    shared.player.charging = false;
-    shared.player.charge = 0;
-    shared.player.cooldown = 0.35;
-    shared.player.recoilTimer = 0.7;
-    state.shots++;
-    shared.audio.shoot(0.7 + ratio * 0.4);
-    const origin = shared.player.bowWorldPosition(new Vector3());
-    const aimDir = new Vector3();
-    shared.camera.getWorldDirection(aimDir);
-    const dist = computeAimDistance(shared.camera.position, aimDir);
-    const aimPoint = shared.camera.position.clone().addScaledVector(aimDir, dist);
-    const dir = aimPoint.sub(origin).normalize();
-    spawnArrow("player", origin, dir, speed, ARROW_GRAVITY, 50, null);
-  }
-
-  // src/camera.js
-  function updateCamera(dt, realDt) {
-    if (cameraState.debugCam) {
-      cameraState.camYaw = cameraState.debugCam.yaw;
-      cameraState.camPitch = cameraState.debugCam.pitch;
-      cameraState.camDist = cameraState.debugCam.dist;
-    }
-    const gl = shared.player.gliding;
-    const target = new Vector3(shared.player.pos.x, shared.player.pos.y + (gl ? 2.05 : 1.55), shared.player.pos.z);
-    const right = new Vector3(-Math.cos(cameraState.camYaw), 0, Math.sin(cameraState.camYaw));
-    target.addScaledVector(right, CAM_SHOULDER);
-    const cosP = Math.cos(cameraState.camPitch);
-    const sinP = Math.sin(cameraState.camPitch);
-    const dir = new Vector3(Math.sin(cameraState.camYaw) * cosP, -sinP, Math.cos(cameraState.camYaw) * cosP);
-    const desired = target.clone().sub(dir.clone().multiplyScalar(gl ? 6.8 : cameraState.camDist));
-    const ground = hooks.supportHeightAt(desired.x, desired.z, desired.y + 3) + 0.45;
-    if (desired.y < ground) desired.y = ground;
-    const cr = Math.hypot(desired.x, desired.z);
-    if (cr > PLAY_RADIUS + 8) {
-      desired.x *= (PLAY_RADIUS + 8) / cr;
-      desired.z *= (PLAY_RADIUS + 8) / cr;
-    }
-    if (cameraState.camShake > 0) {
-      cameraState.camShake = Math.max(0, cameraState.camShake - dt * 2.4);
-      desired.x += (Math.random() - 0.5) * cameraState.camShake * 0.5;
-      desired.y += (Math.random() - 0.5) * cameraState.camShake * 0.5;
-      desired.z += (Math.random() - 0.5) * cameraState.camShake * 0.5;
-    }
-    shared.camera.position.lerp(desired, 1 - Math.exp(-16 * dt));
-    shared.camera.lookAt(target);
-    const zoomRatio = shared.player.charging && !shared.player.dead && !shared.player.fainted && !gl ? clamp2(shared.player.charge / MAX_CHARGE, 0, 1) : 0;
-    const targetFov = gl ? 66 : lerp2(BASE_FOV, BASE_FOV * MAX_ZOOM, zoomRatio);
-    cameraState.currentFov = damp2(cameraState.currentFov, targetFov, 12, realDt);
-    shared.camera.fov = cameraState.currentFov;
-    shared.camera.updateProjectionMatrix();
-  }
-  function updateKillCamCamera(realDt, snap = false) {
-    const a = shared.killCam.arrow;
-    const p = a.mesh.position;
-    const v = new Vector3(0, 0, 1).applyQuaternion(a.mesh.quaternion).normalize();
-    const side = new Vector3(-v.z, 0, v.x);
-    if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
-    else side.normalize();
-    const desired = new Vector3(
-      p.x - v.x * 2.8 + side.x * 1.35,
-      p.y + 0.85,
-      p.z - v.z * 2.8 + side.z * 1.35
-    );
-    const ground = surfaceHeight(desired.x, desired.z) + 0.3;
-    if (desired.y < ground) desired.y = ground;
-    if (snap) shared.camera.position.copy(desired);
-    else shared.camera.position.lerp(desired, 1 - Math.exp(-8 * realDt));
-    shared.camera.lookAt(p.x + v.x * 1.5, p.y + 0.12, p.z + v.z * 1.5);
-    cameraState.currentFov = snap ? 42 : damp2(cameraState.currentFov, 42, 4, realDt);
-    shared.camera.fov = cameraState.currentFov;
-    shared.camera.updateProjectionMatrix();
-  }
-  function startHeadshotReplay(a, e, dmg, impact) {
-    const all = a.path && a.path.length ? a.path.slice() : [a.mesh.position.clone()];
-    all.push(impact.clone());
-    let start = all.length - 1;
-    let total = 0;
-    while (start > 0) {
-      total += all[start].distanceTo(all[start - 1]);
-      start--;
-      if (total >= 15 || all.length - start >= 30) break;
-    }
-    const pts = all.slice(start).filter((p, i, arr) => i === 0 || p.distanceToSquared(arr[i - 1]) > 1e-8);
-    if (pts.length < 2) pts.push(impact.clone());
-    let length = 0;
-    for (let i = 1; i < pts.length; i++) length += pts[i].distanceTo(pts[i - 1]);
-    const duration = clamp2(length * 0.085, 0.65, 1.25);
-    shared.killCam = {
-      arrow: a,
-      enemy: e,
-      damage: dmg,
-      impact: impact.clone(),
-      pts,
-      t: 0,
-      duration,
-      hold: 0.2,
-      holdT: 0,
-      started: false,
-      camStarted: false
-    };
-    state.mode = "killcam";
-    for (const en of enemies) en.visionCone.visible = false;
-    a.trail.history = [];
-    a.trail.line.visible = true;
-  }
-  function updateKillCamReplay(realDt) {
-    const kc = shared.killCam;
-    if (!kc) {
-      state.mode = "playing";
-      return;
-    }
-    const a = kc.arrow;
-    const n = kc.pts.length;
-    if (!kc.started) {
-      kc.started = true;
-      a.trail.history = [];
-    }
-    if (kc.t < kc.duration) {
-      kc.t = Math.min(kc.duration, kc.t + realDt);
-      const f = kc.t / kc.duration * (n - 1);
-      const i0 = Math.min(n - 2, Math.floor(f));
-      const i1 = i0 + 1;
-      const fr = clamp2(f - i0, 0, 1);
-      a.mesh.position.lerpVectors(kc.pts[i0], kc.pts[i1], fr);
-      const dir = new Vector3().subVectors(kc.pts[i1], kc.pts[i0]);
-      if (dir.lengthSq() > 1e-8) a.mesh.quaternion.setFromUnitVectors(FORWARD, dir.normalize());
-      updateTrail(a);
-      updateKillCamCamera(realDt, !kc.camStarted);
-      kc.camStarted = true;
-    } else {
-      kc.holdT += realDt;
-      updateKillCamCamera(realDt);
-      if (kc.holdT >= kc.hold) finishHeadshotReplay(kc);
-    }
-  }
-  function finishHeadshotReplay(kc) {
-    if (shared.killCam !== kc) return;
-    shared.killCam = null;
-    state.mode = "playing";
-    const a = kc.arrow, e = kc.enemy;
-    state.hits++;
-    hooks.hitmarker();
-    addShake(0.24);
-    spawnBurst(kc.impact, [16769146, 16774080, 16742986], 12, { speed: 3.2, gravity: -5 });
-    e.takeDamage(kc.damage, kc.impact, true);
-    removeArrow(a);
-  }
-  function updateSunlight(targetPos) {
-    shared.world.sun.position.copy(targetPos).addScaledVector(SUN_DIR, 70);
-    shared.world.sun.target.position.copy(targetPos);
-    shared.world.sun.target.updateMatrixWorld();
-  }
-  function addShake(v) {
-    cameraState.camShake = Math.max(cameraState.camShake, v);
-  }
-
   // src/map.js
   function drawWorldMap(ctx, w, h, now) {
     ctx.fillStyle = "#060a0c";
@@ -41911,7 +41408,7 @@ void main() {
     "....##.",
     ".....#."
   ];
-  var hudState2 = {
+  var hudState = {
     visible: false,
     shownAt: 0,
     lostHeart: -1,
@@ -41940,21 +41437,21 @@ void main() {
   };
   function updateHearts(justLost = -1) {
     if (justLost >= 0) {
-      hudState2.lostHeart = justLost;
-      hudState2.heartLostAt = performance.now();
+      hudState.lostHeart = justLost;
+      hudState.heartLostAt = performance.now();
     } else {
-      hudState2.lostHeart = -1;
-      hudState2.heartLostAt = 0;
+      hudState.lostHeart = -1;
+      hudState.heartLostAt = 0;
     }
   }
   function flashPortrait() {
-    hudState2.portraitFlashAt = performance.now();
+    hudState.portraitFlashAt = performance.now();
   }
   function setHudDate() {
     const now = /* @__PURE__ */ new Date();
     const days = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "S\xE1b"];
-    hudState2.weekday = days[now.getDay()];
-    hudState2.date = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}`;
+    hudState.weekday = days[now.getDay()];
+    hudState.date = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}`;
   }
   var lastClockText = "";
   var lastStatusText = "";
@@ -41963,7 +41460,7 @@ void main() {
     const text = `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
     if (text !== lastClockText) {
       lastClockText = text;
-      hudState2.clock = text;
+      hudState.clock = text;
     }
     let status = "Calmo";
     if (state.mode === "playing") {
@@ -41979,7 +41476,7 @@ void main() {
     } else if (state.mode === "paused") status = "Pausa";
     if (status !== lastStatusText) {
       lastStatusText = status;
-      hudState2.status = status;
+      hudState.status = status;
     }
   }
   function updateHUD() {
@@ -41992,37 +41489,37 @@ void main() {
     });
   }
   function showToast(text, ms = 1900) {
-    hudState2.toastText = text;
-    hudState2.toastShownAt = performance.now();
-    hudState2.toastVisible = true;
+    hudState.toastText = text;
+    hudState.toastShownAt = performance.now();
+    hudState.toastVisible = true;
     clearTimeout(showToast._t);
     showToast._t = setTimeout(() => {
-      hudState2.toastVisible = false;
-      hudState2.toastHiddenAt = performance.now();
+      hudState.toastVisible = false;
+      hudState.toastHiddenAt = performance.now();
     }, ms);
   }
   function showTutorialTip() {
-    hudState2.tipVisible = true;
-    hudState2.tipShownAt = performance.now();
+    hudState.tipVisible = true;
+    hudState.tipShownAt = performance.now();
     clearTimeout(tipTimer);
     tipTimer = setTimeout(() => {
-      hudState2.tipVisible = false;
-      hudState2.tipHiddenAt = performance.now();
+      hudState.tipVisible = false;
+      hudState.tipHiddenAt = performance.now();
     }, 5600);
   }
   function hideTutorialTip() {
     clearTimeout(tipTimer);
-    if (hudState2.tipVisible) {
-      hudState2.tipVisible = false;
-      hudState2.tipHiddenAt = performance.now();
+    if (hudState.tipVisible) {
+      hudState.tipVisible = false;
+      hudState.tipHiddenAt = performance.now();
     }
   }
   function vignetteFlash(v = 0.5) {
-    hudState2.vignetteFrom = v;
-    hudState2.vignetteAt = performance.now();
+    hudState.vignetteFrom = v;
+    hudState.vignetteAt = performance.now();
   }
   function hitmarker() {
-    hudState2.hitmarkerAt = performance.now();
+    hudState.hitmarkerAt = performance.now();
   }
   function drawHudBox(ctx, x, y, w, h, line = HUDC.border, bg = HUDC.bg, bw = 2, shadow = 2) {
     x = Math.round(x);
@@ -42077,7 +41574,7 @@ void main() {
     ctx.closePath();
   }
   function drawHudPortrait(ctx, x, y, s, now) {
-    const since = now - hudState2.portraitFlashAt;
+    const since = now - hudState.portraitFlashAt;
     let dx = 0, dy = 0;
     if (since >= 0 && since < 420) {
       const frame = Math.min(5, Math.floor(since / 84));
@@ -42120,8 +41617,8 @@ void main() {
       const hx = x + i * 11;
       if (i < hp) {
         drawBitmap(ctx, HUD_HEART_BMP, hx, y, HUDC.heart);
-      } else if (i === hudState2.lostHeart) {
-        const el = now - hudState2.heartLostAt;
+      } else if (i === hudState.lostHeart) {
+        const el = now - hudState.heartLostAt;
         if (el >= 0 && el < 550) {
           const step = Math.min(5, Math.floor(el / (550 / 6)));
           const p = step / 6;
@@ -42187,7 +41684,7 @@ void main() {
     const iconW = 7;
     const aw = Math.ceil(padX * 2 + alw + gapA + iconW + gapB + Math.max(anw, 5));
     const ax = 8 + sw + 4;
-    const flash = now - (hudState2.ammoFlashAt || 0) < 280;
+    const flash = now - (hudState.ammoFlashAt || 0) < 280;
     drawHudBox(ctx, ax, sy, aw, sh, flash ? HUDC.gold : HUDC.border, HUDC.bg);
     ctx.textBaseline = "middle";
     ctx.font = "400 4px 'Press Start 2P'";
@@ -42246,9 +41743,9 @@ void main() {
     ctx.textBaseline = "top";
     ctx.fillStyle = HUDC.cardText;
     ctx.font = "700 6px Silkscreen";
-    ctx.fillText((hudState2.weekday || "").toUpperCase(), cardX + 5, cardY + 4);
+    ctx.fillText((hudState.weekday || "").toUpperCase(), cardX + 5, cardY + 4);
     ctx.font = "700 10px Silkscreen";
-    ctx.fillText(hudState2.date, cardX + 5, cardY + 10);
+    ctx.fillText(hudState.date, cardX + 5, cardY + 10);
     drawBitmap(ctx, HUD_STAR_BMP, cardX + cardW - 12, cardY + 3, "#3d4275");
     const ckx = cardX + 4, cky = cardY + 24, ckw = cardW - 8, ckh = 11;
     ctx.fillStyle = HUDC.clockLine;
@@ -42259,9 +41756,9 @@ void main() {
     ctx.textBaseline = "middle";
     ctx.font = "700 10px Silkscreen";
     ctx.fillStyle = "#0a081a";
-    ctx.fillText(hudState2.clock, Math.round(ckx + ckw / 2) + 1, cky + 6 + 1);
+    ctx.fillText(hudState.clock, Math.round(ckx + ckw / 2) + 1, cky + 6 + 1);
     ctx.fillStyle = HUDC.cream;
-    ctx.fillText(hudState2.clock, Math.round(ckx + ckw / 2), cky + 6);
+    ctx.fillText(hudState.clock, Math.round(ckx + ckw / 2), cky + 6);
     drawBitmap(ctx, HUD_SUN_BMP, cardX + 4, cardY + 36, "#e8a03c");
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
@@ -42269,7 +41766,7 @@ void main() {
     ctx.fillStyle = "#343968";
     ctx.fillText("ENTARDECER", cardX + 4 + 9 + 3, cardY + 41);
     drawHudPortrait(ctx, avX, avY, avS, now);
-    const st = (hudState2.status || "Calmo").toUpperCase();
+    const st = (hudState.status || "Calmo").toUpperCase();
     ctx.font = "700 5px Silkscreen";
     const stw = Math.max(avS, Math.ceil(ctx.measureText(st).width) + 8);
     const stx = Math.round(avX + avS / 2 - stw / 2);
@@ -42285,12 +41782,12 @@ void main() {
   function drawHudReticle(ctx, w, h) {
     if (shared.player && shared.player.gliding) return;
     const cx = Math.floor(w / 2), cy = Math.floor(h / 2);
-    const size = hudState2.reticleAiming ? 10 : 12;
+    const size = hudState.reticleAiming ? 10 : 12;
     const half = size >> 1;
     const x = cx - half, y = cy - half;
     let color = "#ffffff";
-    if (hudState2.reticleEnemy) color = "#ff9b62";
-    if (hudState2.reticleCharged) color = "#ff5a4a";
+    if (hudState.reticleEnemy) color = "#ff9b62";
+    if (hudState.reticleCharged) color = "#ff5a4a";
     ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
     ctx.fillRect(x + 1, y + 1, size, 2);
     ctx.fillRect(x + 1, y + size - 1, size, 2);
@@ -42308,13 +41805,13 @@ void main() {
   }
   function drawHudCharge(ctx, w, h, now) {
     const bw = Math.round(w * 0.28), bh = 9;
-    const full = hudState2.chargeRatio >= 1;
+    const full = hudState.chargeRatio >= 1;
     const vibr = full ? Math.floor(now / 80) % 2 ? 1 : 0 : 0;
     const bx = Math.round((w - bw) / 2) + vibr;
     const by = h - 30;
     drawHudBox(ctx, bx, by, bw, bh, HUDC.cream, HUDC.bg, 2, 2);
     const innerW = bw - 4;
-    const fillW = Math.round(innerW * clamp2(hudState2.chargeRatio, 0, 1));
+    const fillW = Math.round(innerW * clamp2(hudState.chargeRatio, 0, 1));
     const c1 = full ? "#ff5a4a" : "#ffd36a";
     const c2 = full ? "#c93535" : "#e6a83f";
     for (let i = 0, seg = 0; i < fillW; i += 3, seg++) {
@@ -42323,15 +41820,15 @@ void main() {
     }
   }
   function drawHudToast(ctx, w, h, now, tipBottom) {
-    if (!hudState2.toastText) return;
+    if (!hudState.toastText) return;
     let alpha;
-    if (hudState2.toastVisible) alpha = Math.min(1, (now - hudState2.toastShownAt) / 350);
-    else alpha = Math.max(0, 1 - (now - hudState2.toastHiddenAt) / 350);
+    if (hudState.toastVisible) alpha = Math.min(1, (now - hudState.toastShownAt) / 350);
+    else alpha = Math.max(0, 1 - (now - hudState.toastHiddenAt) / 350);
     if (alpha <= 0.01) return;
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.font = "400 11px VT323";
-    const lines = hudWrapLines(ctx, hudState2.toastText, Math.min(250, w * 0.58));
+    const lines = hudWrapLines(ctx, hudState.toastText, Math.min(250, w * 0.58));
     let textW = 0;
     for (const ln of lines) textW = Math.max(textW, ctx.measureText(ln).width);
     const padX = 6, padY = 4, lineH = 11;
@@ -42349,12 +41846,12 @@ void main() {
     ctx.restore();
   }
   function drawHudVignette(ctx, w, h, now) {
-    if (hudState2.vignetteFrom <= 0) return;
-    const el = now - hudState2.vignetteAt;
+    if (hudState.vignetteFrom <= 0) return;
+    const el = now - hudState.vignetteAt;
     if (el < 0 || el >= 500) return;
     const p = el / 500;
     const k = 1 - p * p * (3 - 2 * p);
-    const a = hudState2.vignetteFrom * 0.55 * k;
+    const a = hudState.vignetteFrom * 0.55 * k;
     const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.28, w / 2, h / 2, Math.hypot(w, h) * 0.55);
     g.addColorStop(0, "rgba(190, 30, 25, 0)");
     g.addColorStop(0.5, "rgba(190, 30, 25, 0)");
@@ -42363,7 +41860,7 @@ void main() {
     ctx.fillRect(0, 0, w, h);
   }
   function drawHudHitmarker(ctx, w, h, now) {
-    const el = now - hudState2.hitmarkerAt;
+    const el = now - hudState.hitmarkerAt;
     if (el < 0 || el >= 220) return;
     const alpha = 1 - el / 220;
     const cx = Math.floor(w / 2), cy = Math.floor(h / 2);
@@ -42399,7 +41896,7 @@ void main() {
     const w = hudCanvas.width, h = hudCanvas.height;
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, w, h);
-    if (!hudState2.visible || w < 10 || h < 10) return;
+    if (!hudState.visible || w < 10 || h < 10) return;
     const now = performance.now();
     if (shared.killCam) {
       const bar = Math.max(10, Math.round(h * 0.075));
@@ -42418,13 +41915,516 @@ void main() {
     drawHudTopLeft(ctx);
     drawHudTopRight(ctx, vw, now);
     drawHudReticle(ctx, vw, vh);
-    if (hudState2.chargeShow) drawHudCharge(ctx, vw, vh, now);
+    if (hudState.chargeShow) drawHudCharge(ctx, vw, vh, now);
     drawHudGliderPrompt(ctx, vw, vh, now);
     drawHudToast(ctx, vw, vh, now, 0);
     drawHudVignette(ctx, vw, vh, now);
     drawHudHitmarker(ctx, vw, vh, now);
     drawHudMinimap(ctx, vw, vh, now);
     ctx.restore();
+  }
+
+  // src/arrows.js
+  var ARROW_GEO = (() => {
+    const shaft = new CylinderGeometry(0.02, 0.02, 0.7, 5);
+    const tip = new ConeGeometry(0.05, 0.16, 4);
+    const fletch = new BoxGeometry(0.06, 0.14, 0.012);
+    return { shaft, tip, fletch };
+  })();
+  function makeArrowMaterials(palette) {
+    return {
+      shaft: new MeshStandardMaterial({ color: palette.arrow, roughness: 0.6 }),
+      tip: new MeshStandardMaterial({ color: palette.arrowTip, roughness: 0.3, metalness: 0.4 }),
+      fletch: new MeshStandardMaterial({ color: palette.fletch, roughness: 0.8 }),
+      glow: new MeshBasicMaterial({ color: palette.eyeGlow, transparent: true, opacity: 0.85 })
+    };
+  }
+  var PLAYER_ARROW_MAT = makeArrowMaterials({
+    arrow: 14272413,
+    arrowTip: 13489884,
+    fletch: 15524811,
+    eyeGlow: 16774080
+  });
+  var ENEMY_ARROW_MAT = makeArrowMaterials({
+    arrow: 7030320,
+    arrowTip: 13225168,
+    fletch: 9187876,
+    eyeGlow: 16747068
+  });
+  function createArrowMesh(owner) {
+    const mats = owner === "player" ? PLAYER_ARROW_MAT : ENEMY_ARROW_MAT;
+    const g = new Group();
+    const shaft = new Mesh(ARROW_GEO.shaft, mats.shaft);
+    shaft.rotation.x = Math.PI / 2;
+    shaft.position.z = 0.05;
+    g.add(shaft);
+    const tip = new Mesh(ARROW_GEO.tip, mats.tip);
+    tip.rotation.x = Math.PI / 2;
+    tip.position.z = 0.46;
+    g.add(tip);
+    const fl1 = new Mesh(ARROW_GEO.fletch, mats.fletch);
+    fl1.position.set(0.05, 0, -0.28);
+    g.add(fl1);
+    const fl2 = new Mesh(ARROW_GEO.fletch, mats.fletch);
+    fl2.position.set(-0.05, 0, -0.28);
+    fl2.rotation.y = Math.PI / 2;
+    g.add(fl2);
+    const glow = new Mesh(new SphereGeometry(0.06, 6, 5), mats.glow);
+    glow.position.z = 0.5;
+    g.add(glow);
+    return g;
+  }
+  function makeTrail(color) {
+    const N = 6;
+    const geo = new BufferGeometry();
+    const pos = new Float32Array(N * 3);
+    geo.setAttribute("position", new BufferAttribute(pos, 3));
+    const mat = new LineBasicMaterial({ color, transparent: true, opacity: 0.5, depthWrite: false, blending: AdditiveBlending });
+    const line = new Line(geo, mat);
+    line.frustumCulled = false;
+    return { line, pos, N, history: [] };
+  }
+  var PICKUP_HALO_GEO = new RingGeometry(0.36, 0.5, 18);
+  var PICKUP_HALO_MAT = new MeshBasicMaterial({ color: 16765557, transparent: true, opacity: 0.55, side: DoubleSide, depthWrite: false });
+  function dropArrowPickup(x, floorY, z, amount = 1, source = "enemy") {
+    const y = hooks.supportHeightAt(x, z, floorY + 0.45);
+    const g = new Group();
+    g.position.set(x, y + 0.05, z);
+    const shown = Math.min(4, Math.max(1, amount));
+    for (let i = 0; i < shown; i++) {
+      const a = createArrowMesh("player");
+      a.rotation.y = i / shown * Math.PI * 2 + 0.4;
+      a.rotation.x = -0.08;
+      a.position.x = Math.sin(a.rotation.y) * 0.12;
+      a.position.z = Math.cos(a.rotation.y) * 0.12;
+      a.scale.setScalar(amount > 1 ? 1.05 : 1.25);
+      g.add(a);
+    }
+    const halo = new Mesh(PICKUP_HALO_GEO, PICKUP_HALO_MAT);
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.y = -0.01;
+    g.add(halo);
+    const glint = new Mesh(new OctahedronGeometry(0.085, 0), new MeshBasicMaterial({ color: 16770720 }));
+    glint.position.y = 0.22;
+    g.add(glint);
+    g.userData.halo = halo;
+    g.userData.glint = glint;
+    shared.scene.add(g);
+    arrowPickups.push({
+      group: g,
+      x,
+      z,
+      baseY: y + 0.05,
+      amount,
+      source,
+      phase: Math.random() * Math.PI * 2,
+      age: 0
+    });
+  }
+  function removeArrowPickup(i) {
+    const p = arrowPickups[i];
+    shared.scene.remove(p.group);
+    arrowPickups.splice(i, 1);
+  }
+  function clearArrowPickups() {
+    for (let i = arrowPickups.length - 1; i >= 0; i--) removeArrowPickup(i);
+  }
+  function updateArrowPickups(dt, time) {
+    for (let i = arrowPickups.length - 1; i >= 0; i--) {
+      const p = arrowPickups[i];
+      p.age += dt;
+      p.group.rotation.y += dt * 0.7;
+      p.group.position.y = p.baseY + Math.sin(time * 2.1 + p.phase) * 0.055;
+      const halo = p.group.userData.halo;
+      if (halo) halo.scale.setScalar(0.92 + Math.sin(time * 3 + p.phase) * 0.1);
+      const glint = p.group.userData.glint;
+      if (glint) {
+        glint.position.y = 0.22 + Math.sin(time * 2.6 + p.phase) * 0.035;
+        glint.rotation.y += dt * 2;
+      }
+      if (!shared.player || shared.player.dead) continue;
+      const dx = p.x - shared.player.pos.x, dz = p.z - shared.player.pos.z;
+      const dy = p.baseY - shared.player.pos.y;
+      if (dx * dx + dz * dz < 1.22 * 1.22 && Math.abs(dy) < 1.85) {
+        shared.player.arrows += p.amount;
+        removeArrowPickup(i);
+        shared.audio.pickupArrow();
+        spawnBurst(new Vector3(p.x, p.baseY + 0.2, p.z), [16769178, 16774080, 14133582], 7, { speed: 1.8, gravity: -3.5, life: 0.45 });
+        hudState.ammoFlashAt = performance.now();
+      }
+    }
+  }
+  function spawnArrow(owner, origin, dir, speed, gravity, damage, source) {
+    const mesh = createArrowMesh(owner);
+    mesh.position.copy(origin);
+    mesh.quaternion.setFromUnitVectors(FORWARD, dir);
+    shared.scene.add(mesh);
+    const trail = makeTrail(owner === "player" ? 16774080 : 16747068);
+    trail.history = [origin.clone()];
+    shared.scene.add(trail.line);
+    arrows.push({ owner, mesh, trail, vel: dir.clone().multiplyScalar(speed), gravity, damage, source, life: 5, stuck: false, stuckT: 0, path: [origin.clone()], age: 0, flybyPlayed: false });
+  }
+  function updateTrail(a) {
+    const t = a.trail;
+    t.history.unshift(a.mesh.position.clone());
+    if (t.history.length > t.N) t.history.pop();
+    const last2 = t.history[t.history.length - 1];
+    for (let i = 0; i < t.N; i++) {
+      const p = t.history[i] || last2;
+      t.pos[i * 3] = p.x;
+      t.pos[i * 3 + 1] = p.y;
+      t.pos[i * 3 + 2] = p.z;
+    }
+    t.line.geometry.attributes.position.needsUpdate = true;
+  }
+  function removeArrow(a) {
+    if (shared.killCam && shared.killCam.arrow === a) shared.killCam = null;
+    shared.scene.remove(a.mesh);
+    shared.scene.remove(a.trail.line);
+    a.trail.line.geometry.dispose();
+    a.trail.line.material.dispose();
+  }
+  function solveBallistic(origin, target, speed, gravity) {
+    const dx = target.x - origin.x;
+    const dy = target.y - origin.y;
+    const dz = target.z - origin.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 1e-3) return new Vector3(0, 1, 0);
+    const dir = new Vector3(dx / d, 0, dz / d);
+    const disc = speed * speed * speed * speed - gravity * (gravity * d * d + 2 * dy * speed * speed);
+    if (disc < 0) {
+      return new Vector3(dx, dy, dz).normalize();
+    }
+    const tan = (speed * speed - Math.sqrt(disc)) / (gravity * d);
+    const cos = 1 / Math.sqrt(1 + tan * tan);
+    const sin = tan * cos;
+    return dir.multiplyScalar(cos).add(new Vector3(0, sin, 0)).normalize();
+  }
+  function segmentHitsSphere(a, b, center, radius) {
+    const abx = b.x - a.x;
+    const aby = b.y - a.y;
+    const abz = b.z - a.z;
+    const len2 = abx * abx + aby * aby + abz * abz || 1;
+    const t = clamp2(((center.x - a.x) * abx + (center.y - a.y) * aby + (center.z - a.z) * abz) / len2, 0, 1);
+    const cx = a.x + abx * t - center.x;
+    const cy = a.y + aby * t - center.y;
+    const cz = a.z + abz * t - center.z;
+    return cx * cx + cy * cy + cz * cz <= radius * radius;
+  }
+  function arrowHitsCharacter(prev, next, pos, torsoY, torsoR, headY, headR) {
+    const head = new Vector3(pos.x, pos.y + headY, pos.z);
+    if (segmentHitsSphere(prev, next, head, headR)) return { hit: true, head: true };
+    const torso = new Vector3(pos.x, pos.y + torsoY, pos.z);
+    if (segmentHitsSphere(prev, next, torso, torsoR)) return { hit: true, head: false };
+    return { hit: false, head: false };
+  }
+  function computeAimDistance(origin, dir) {
+    let best = 70;
+    for (let t = 2; t <= 70; t += 0.5) {
+      const p = new Vector3().copy(origin).addScaledVector(dir, t);
+      if (p.y <= surfaceHeight(p.x, p.z) + 0.05) {
+        best = t;
+        break;
+      }
+    }
+    for (const e of enemies) {
+      if (!e.alive) continue;
+      const p = e.pos;
+      for (const [oy, r] of [[1.2, 0.55], [1.9, 0.38]]) {
+        const c = new Vector3(p.x, p.y + oy, p.z);
+        const t = raySphere(origin, dir, c, r);
+        if (t > 0 && t < best) best = t;
+      }
+    }
+    return best;
+  }
+  function raySphere(origin, dir, center, radius) {
+    const ox = origin.x - center.x;
+    const oy = origin.y - center.y;
+    const oz = origin.z - center.z;
+    const b = ox * dir.x + oy * dir.y + oz * dir.z;
+    const c = ox * ox + oy * oy + oz * oz - radius * radius;
+    const disc = b * b - c;
+    if (disc < 0) return -1;
+    const t = -b - Math.sqrt(disc);
+    return t > 0 ? t : -1;
+  }
+  function spatialVolume(dist) {
+    return clamp2(1 - dist / 55, 0, 1);
+  }
+  function updateArrows(dt) {
+    for (let i = arrows.length - 1; i >= 0; i--) {
+      const a = arrows[i];
+      if (a.stuck) {
+        a.stuckT -= dt;
+        if (a.stuckT <= 0) {
+          removeArrow(a);
+          arrows.splice(i, 1);
+        }
+        continue;
+      }
+      a.age = (a.age || 0) + dt;
+      if (!a.flybyPlayed) {
+        if (a.owner === "player" && a.age > 0.06) {
+          shared.audio.arrowFlyby(0.75);
+          a.flybyPlayed = true;
+        } else if (a.owner !== "player") {
+          const pd = Math.hypot(shared.player.pos.x - a.mesh.position.x, shared.player.pos.z - a.mesh.position.z);
+          if (pd < 11) {
+            shared.audio.arrowFlyby(spatialVolume(pd) * 0.85);
+            a.flybyPlayed = true;
+          }
+        }
+      }
+      const prev = a.mesh.position.clone();
+      a.vel.y -= a.gravity * dt;
+      const next = prev.clone().addScaledVector(a.vel, dt);
+      const solidHit = firstSolidHit(prev, next);
+      const hitEnd = solidHit || next;
+      let hit = false;
+      let replayStarted = false;
+      if (a.owner === "player") {
+        for (const e of enemies) {
+          if (!e.alive) continue;
+          const res = arrowHitsCharacter(prev, hitEnd, e.pos, 1.2, 0.55, 1.9, 0.38);
+          if (res.hit) {
+            const dmg = res.head ? 100 : 50;
+            if (res.head && e.hp <= dmg) {
+              hooks.startHeadshotReplay(a, e, dmg, hitEnd);
+              arrows.splice(i, 1);
+              replayStarted = true;
+              break;
+            }
+            e.takeDamage(dmg, hitEnd, res.head);
+            state.hits++;
+            hooks.hitmarker();
+            hit = true;
+            break;
+          }
+        }
+      } else if (!shared.player.dead && state.endTimer <= 0) {
+        const res = arrowHitsCharacter(prev, hitEnd, shared.player.pos, 1.25, 0.6, 1.95, 0.42);
+        if (res.hit) {
+          shared.player.takeHit(res.head ? 2 : 1);
+          hit = true;
+        }
+      }
+      if (replayStarted) continue;
+      if (hit) {
+        spawnBurst(hitEnd, a.owner === "player" ? [16769146, 16774080] : [16747068, 16730666], 6);
+        removeArrow(a);
+        arrows.splice(i, 1);
+        continue;
+      }
+      if (solidHit) {
+        spawnBurst(solidHit, [11049586, 8090722], 4, { gravity: -6, speed: 1.8 });
+        if (shared.killCam && shared.killCam.arrow === a) shared.killCam = null;
+        a.stuck = true;
+        a.stuckT = 2.2;
+        a.mesh.position.copy(solidHit);
+        a.trail.line.visible = false;
+        continue;
+      }
+      const sy = surfaceHeight(next.x, next.z);
+      if (next.y <= sy + 0.05) {
+        if (waterDepth(next.x, next.z) > 0.1) {
+          spawnBurst(new Vector3(next.x, sy + 0.1, next.z), [10148048, 14217454], 5, { gravity: -6, speed: 2.4 });
+        } else {
+          spawnBurst(new Vector3(next.x, sy + 0.05, next.z), [11049586, 8090722], 4, { gravity: -6, speed: 1.8 });
+        }
+        if (shared.killCam && shared.killCam.arrow === a) shared.killCam = null;
+        a.stuck = true;
+        a.stuckT = 2.2;
+        a.mesh.position.copy(next);
+        a.mesh.position.y = sy + 0.04;
+        a.trail.line.visible = false;
+        continue;
+      }
+      if (Math.hypot(next.x, next.z) > PLAY_RADIUS + 4) {
+        removeArrow(a);
+        arrows.splice(i, 1);
+        continue;
+      }
+      a.life -= dt;
+      if (a.life <= 0) {
+        removeArrow(a);
+        arrows.splice(i, 1);
+        continue;
+      }
+      a.mesh.position.copy(next);
+      a.mesh.quaternion.setFromUnitVectors(FORWARD, a.vel.clone().normalize());
+      if (a.path) {
+        a.path.push(next.clone());
+        if (a.path.length > 90) a.path.shift();
+      }
+      updateTrail(a);
+    }
+  }
+  function releaseArrow() {
+    if (state.mode !== "playing" || shared.player.dead || shared.player.fainted || shared.player.gliding || state.endTimer > 0) return;
+    if (!shared.player.charging) return;
+    if (shared.player.arrows <= 0) {
+      shared.player.charging = false;
+      shared.player.charge = 0;
+      return;
+    }
+    shared.player.arrows -= 1;
+    const ratio = clamp2(shared.player.charge / MAX_CHARGE, 0, 1);
+    const speed = lerp2(CHARGE_MIN_SPEED, CHARGE_MAX_SPEED, ratio);
+    shared.player.charging = false;
+    shared.player.charge = 0;
+    shared.player.cooldown = 0.35;
+    shared.player.recoilTimer = 0.7;
+    state.shots++;
+    shared.audio.shoot(0.7 + ratio * 0.4);
+    const origin = shared.player.bowWorldPosition(new Vector3());
+    const aimDir = new Vector3();
+    shared.camera.getWorldDirection(aimDir);
+    const dist = computeAimDistance(shared.camera.position, aimDir);
+    const aimPoint = shared.camera.position.clone().addScaledVector(aimDir, dist);
+    const dir = aimPoint.sub(origin).normalize();
+    spawnArrow("player", origin, dir, speed, ARROW_GRAVITY, 50, null);
+  }
+
+  // src/camera.js
+  function updateCamera(dt, realDt) {
+    if (cameraState.debugCam) {
+      cameraState.camYaw = cameraState.debugCam.yaw;
+      cameraState.camPitch = cameraState.debugCam.pitch;
+      cameraState.camDist = cameraState.debugCam.dist;
+    }
+    const gl = shared.player.gliding;
+    const target = new Vector3(shared.player.pos.x, shared.player.pos.y + (gl ? 2.05 : 1.55), shared.player.pos.z);
+    const right = new Vector3(-Math.cos(cameraState.camYaw), 0, Math.sin(cameraState.camYaw));
+    target.addScaledVector(right, CAM_SHOULDER);
+    const cosP = Math.cos(cameraState.camPitch);
+    const sinP = Math.sin(cameraState.camPitch);
+    const dir = new Vector3(Math.sin(cameraState.camYaw) * cosP, -sinP, Math.cos(cameraState.camYaw) * cosP);
+    const desired = target.clone().sub(dir.clone().multiplyScalar(gl ? 6.8 : cameraState.camDist));
+    const ground = hooks.supportHeightAt(desired.x, desired.z, desired.y + 3) + 0.45;
+    if (desired.y < ground) desired.y = ground;
+    const cr = Math.hypot(desired.x, desired.z);
+    if (cr > PLAY_RADIUS + 8) {
+      desired.x *= (PLAY_RADIUS + 8) / cr;
+      desired.z *= (PLAY_RADIUS + 8) / cr;
+    }
+    if (cameraState.camShake > 0) {
+      cameraState.camShake = Math.max(0, cameraState.camShake - dt * 2.4);
+      desired.x += (Math.random() - 0.5) * cameraState.camShake * 0.5;
+      desired.y += (Math.random() - 0.5) * cameraState.camShake * 0.5;
+      desired.z += (Math.random() - 0.5) * cameraState.camShake * 0.5;
+    }
+    shared.camera.position.lerp(desired, 1 - Math.exp(-16 * dt));
+    shared.camera.lookAt(target);
+    const zoomRatio = shared.player.charging && !shared.player.dead && !shared.player.fainted && !gl ? clamp2(shared.player.charge / MAX_CHARGE, 0, 1) : 0;
+    const targetFov = gl ? 66 : lerp2(BASE_FOV, BASE_FOV * MAX_ZOOM, zoomRatio);
+    cameraState.currentFov = damp2(cameraState.currentFov, targetFov, 12, realDt);
+    shared.camera.fov = cameraState.currentFov;
+    shared.camera.updateProjectionMatrix();
+  }
+  function updateKillCamCamera(realDt, snap = false) {
+    const a = shared.killCam.arrow;
+    const p = a.mesh.position;
+    const v = new Vector3(0, 0, 1).applyQuaternion(a.mesh.quaternion).normalize();
+    const side = new Vector3(-v.z, 0, v.x);
+    if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
+    else side.normalize();
+    const desired = new Vector3(
+      p.x - v.x * 2.8 + side.x * 1.35,
+      p.y + 0.85,
+      p.z - v.z * 2.8 + side.z * 1.35
+    );
+    const ground = surfaceHeight(desired.x, desired.z) + 0.3;
+    if (desired.y < ground) desired.y = ground;
+    if (snap) shared.camera.position.copy(desired);
+    else shared.camera.position.lerp(desired, 1 - Math.exp(-8 * realDt));
+    shared.camera.lookAt(p.x + v.x * 1.5, p.y + 0.12, p.z + v.z * 1.5);
+    cameraState.currentFov = snap ? 42 : damp2(cameraState.currentFov, 42, 4, realDt);
+    shared.camera.fov = cameraState.currentFov;
+    shared.camera.updateProjectionMatrix();
+  }
+  function startHeadshotReplay(a, e, dmg, impact) {
+    const all = a.path && a.path.length ? a.path.slice() : [a.mesh.position.clone()];
+    all.push(impact.clone());
+    let start = all.length - 1;
+    let total = 0;
+    while (start > 0) {
+      total += all[start].distanceTo(all[start - 1]);
+      start--;
+      if (total >= 15 || all.length - start >= 30) break;
+    }
+    const pts = all.slice(start).filter((p, i, arr) => i === 0 || p.distanceToSquared(arr[i - 1]) > 1e-8);
+    if (pts.length < 2) pts.push(impact.clone());
+    let length = 0;
+    for (let i = 1; i < pts.length; i++) length += pts[i].distanceTo(pts[i - 1]);
+    const duration = clamp2(length * 0.085, 0.65, 1.25);
+    shared.killCam = {
+      arrow: a,
+      enemy: e,
+      damage: dmg,
+      impact: impact.clone(),
+      pts,
+      t: 0,
+      duration,
+      hold: 0.2,
+      holdT: 0,
+      started: false,
+      camStarted: false
+    };
+    state.mode = "killcam";
+    for (const en of enemies) en.visionCone.visible = false;
+    a.trail.history = [];
+    a.trail.line.visible = true;
+  }
+  function updateKillCamReplay(realDt) {
+    const kc = shared.killCam;
+    if (!kc) {
+      state.mode = "playing";
+      return;
+    }
+    const a = kc.arrow;
+    const n = kc.pts.length;
+    if (!kc.started) {
+      kc.started = true;
+      a.trail.history = [];
+    }
+    if (kc.t < kc.duration) {
+      kc.t = Math.min(kc.duration, kc.t + realDt);
+      const f = kc.t / kc.duration * (n - 1);
+      const i0 = Math.min(n - 2, Math.floor(f));
+      const i1 = i0 + 1;
+      const fr = clamp2(f - i0, 0, 1);
+      a.mesh.position.lerpVectors(kc.pts[i0], kc.pts[i1], fr);
+      const dir = new Vector3().subVectors(kc.pts[i1], kc.pts[i0]);
+      if (dir.lengthSq() > 1e-8) a.mesh.quaternion.setFromUnitVectors(FORWARD, dir.normalize());
+      updateTrail(a);
+      updateKillCamCamera(realDt, !kc.camStarted);
+      kc.camStarted = true;
+    } else {
+      kc.holdT += realDt;
+      updateKillCamCamera(realDt);
+      if (kc.holdT >= kc.hold) finishHeadshotReplay(kc);
+    }
+  }
+  function finishHeadshotReplay(kc) {
+    if (shared.killCam !== kc) return;
+    shared.killCam = null;
+    state.mode = "playing";
+    const a = kc.arrow, e = kc.enemy;
+    state.hits++;
+    hooks.hitmarker();
+    addShake(0.24);
+    spawnBurst(kc.impact, [16769146, 16774080, 16742986], 12, { speed: 3.2, gravity: -5 });
+    e.takeDamage(kc.damage, kc.impact, true);
+    removeArrow(a);
+  }
+  function updateSunlight(targetPos) {
+    shared.world.sun.position.copy(targetPos).addScaledVector(SUN_DIR, 70);
+    shared.world.sun.target.position.copy(targetPos);
+    shared.world.sun.target.updateMatrixWorld();
+  }
+  function addShake(v) {
+    cameraState.camShake = Math.max(cameraState.camShake, v);
   }
 
   // src/input.js
@@ -42551,7 +42551,7 @@ void main() {
     if (state.mode !== "playing" || state.endTimer > 0 || shared.player.dead || shared.player.fainted || shared.player.gliding) return;
     if (shared.player.charging) return;
     if (shared.player.arrows <= 0) {
-      hudState2.ammoFlashAt = performance.now();
+      hudState.ammoFlashAt = performance.now();
       shared.audio.empty();
       return;
     }
@@ -44014,8 +44014,8 @@ void main() {
     killCam = null;
     overlayEl.dataset.kind = kind;
     overlayEl.classList.remove("hidden");
-    hudState2.visible = false;
-    hudState2.chargeShow = false;
+    hudState.visible = false;
+    hudState.chargeShow = false;
     hideTutorialTip();
     overlayEl.innerHTML = overlayMarkup(kind);
     updateSoundLabels();
@@ -44024,8 +44024,8 @@ void main() {
   }
   function hideOverlay() {
     overlayEl.classList.add("hidden");
-    hudState2.visible = true;
-    hudState2.shownAt = performance.now();
+    hudState.visible = true;
+    hudState.shownAt = performance.now();
     updateSoundLabels();
   }
   function overlayMarkup(kind) {
@@ -44307,17 +44307,17 @@ void main() {
         if (raySphere(camera.position, aimDir, c, r) > 0) targeting = true;
       }
     }
-    hudState2.reticleEnemy = targeting;
-    hudState2.reticleAiming = player.charging;
-    hudState2.reticleCharged = player.charging && player.charge >= MAX_CHARGE;
+    hudState.reticleEnemy = targeting;
+    hudState.reticleAiming = player.charging;
+    hudState.reticleCharged = player.charging && player.charge >= MAX_CHARGE;
   }
   function updateChargeBar() {
     if (player && player.charging && !player.gliding && state.mode === "playing" && !player.dead && state.endTimer <= 0) {
-      hudState2.chargeShow = true;
-      hudState2.chargeRatio = clamp2(player.charge / MAX_CHARGE, 0, 1);
+      hudState.chargeShow = true;
+      hudState.chargeRatio = clamp2(player.charge / MAX_CHARGE, 0, 1);
     } else {
-      hudState2.chargeShow = false;
-      hudState2.chargeRatio = 0;
+      hudState.chargeShow = false;
+      hudState.chargeRatio = 0;
     }
   }
   function init() {
@@ -44399,7 +44399,7 @@ void main() {
       teleport: (x, z) => {
         player.pos.set(x, playerGroundHeight(x, z), z);
       },
-      hudDraw: { canvas: hudCanvas, texture: hudTexture, state: hudState2 },
+      hudDraw: { canvas: hudCanvas, texture: hudTexture, state: hudState },
       debug: {
         setCam: (yaw, pitch, dist) => {
           cameraState.debugCam = { yaw, pitch, dist };
