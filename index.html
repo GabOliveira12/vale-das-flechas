@@ -322,7 +322,7 @@ body {
   left: 14px;
   right: 14px;
   top: 66px;
-  height: 126px;
+  height: 152px;
   padding: 5px 10px 3px;
   overflow: hidden;
 }
@@ -354,7 +354,7 @@ body {
   line-height: 1.05;
   color: #d0a652;
 }
-.ui-help-nav { position: absolute; left: 50%; top: 193px; width: 120px; transform: translateX(-50%); }
+.ui-help-nav { position: absolute; left: 50%; top: 219px; width: 120px; transform: translateX(-50%); }
 .ui-help-nav .menu-item { width: 100%; }
 
 /* ---------- pausa ---------- */
@@ -36481,6 +36481,7 @@ void main() {
     const draw = clamp2(p.draw || 0, 0, 1);
     const shove = clamp2(p.shove || 0, 0, 1);
     const sprint = clamp2(p.sprint || 0, 0, 1);
+    const crouch = clamp2(p.crouch || 0, 0, 1);
     const ph = p.walkPhase || 0;
     let key = "Idle_Loop";
     let curveKey = "idle";
@@ -36544,7 +36545,7 @@ void main() {
     rig.visual.rotation.x = move * 0.02 + sprint * 0.1 + aim * 0.04 + shove * 0.2;
     rig.visual.rotation.z = Math.sin(ph) * 0.025 * move;
     rig.visual.rotation.y = Math.sin(ph) * 0.02 * move;
-    rig.visual.scale.set(1 + shove * 0.03, 1 - shove * 0.05, 1);
+    rig.visual.scale.set(1 + shove * 0.03, (1 - shove * 0.05) * (1 - 0.18 * crouch), 1);
     if (p.grounded === false) rig.visual.rotation.x = -0.05;
   }
   function setNockedVisible(rig, visible) {
@@ -39497,6 +39498,13 @@ void main() {
   // src/game.js
   var FORWARD = new Vector3(0, 0, 1);
   var DETECT_RANGE = 30;
+  var VISION_HALF_ANGLE = Math.PI / 3;
+  var VISION_CROUCH_FACTOR = 0.55;
+  var VISION_NEAR = 2.2;
+  var CROUCH_SPEED_FACTOR = 0.55;
+  var KILLCAM_TIME_SCALE = 0.16;
+  var KILLCAM_LEAD_STEPS = 15;
+  var KILLCAM_STEP = 1 / 60;
   var LEASH_RANGE = 24;
   var PLAYER_RADIUS = 0.42;
   var MAX_CHARGE = 0.7;
@@ -39658,6 +39666,7 @@ void main() {
   var locked = false;
   var pointerLockFailed = false;
   var debugCam = null;
+  var killCam = null;
   var keys = /* @__PURE__ */ new Set();
   var gamepad = {
     connected: false,
@@ -39666,6 +39675,7 @@ void main() {
     lookX: 0,
     lookY: 0,
     jumpHeld: false,
+    crouchHeld: false,
     swallowA: false,
     prev: {}
   };
@@ -39756,6 +39766,7 @@ void main() {
     t.line.geometry.attributes.position.needsUpdate = true;
   }
   function removeArrow(a) {
+    if (killCam && killCam.arrow === a) killCam = null;
     scene.remove(a.mesh);
     scene.remove(a.trail.line);
     a.trail.line.geometry.dispose();
@@ -39881,6 +39892,7 @@ void main() {
       this.velY = 0;
       this.yaw = PLAYER_START.yaw;
       this.grounded = true;
+      this.crouching = false;
       this.speed = 0;
       this.moveAmount = 0;
       this.walkPhase = 0;
@@ -39913,6 +39925,7 @@ void main() {
       this.velY = 0;
       this.yaw = PLAYER_START.yaw;
       this.grounded = true;
+      this.crouching = false;
       this.speed = 0;
       this.moveAmount = 0;
       this.walkPhase = 0;
@@ -39966,8 +39979,9 @@ void main() {
         this.rig.root.rotation.y = this.yaw;
         return;
       }
-      const control = state.endTimer <= 0 && state.mode === "playing";
+      const control = state.endTimer <= 0 && state.mode === "playing" && !killCam;
       if (control) {
+        this.crouching = keys.has("KeyC") || keys.has("ControlLeft") || keys.has("ControlRight") || gamepad.crouchHeld;
         const cf = new Vector3(Math.sin(camYaw), 0, Math.cos(camYaw));
         const cr = new Vector3(-Math.cos(camYaw), 0, Math.sin(camYaw));
         let ix = 0;
@@ -39989,7 +40003,7 @@ void main() {
           this.vel.x = this.dashVel.x;
           this.vel.z = this.dashVel.y;
         } else {
-          const targetSpeed = 6 * (inWater ? 0.55 : 1);
+          const targetSpeed = 6 * (inWater ? 0.55 : 1) * (this.crouching ? CROUCH_SPEED_FACTOR : 1);
           const desired = move.multiplyScalar(targetSpeed);
           this.vel.x = damp2(this.vel.x, desired.x, 10, dt);
           this.vel.z = damp2(this.vel.z, desired.z, 10, dt);
@@ -40008,6 +40022,7 @@ void main() {
           audio.jump();
         }
       } else {
+        this.crouching = false;
         this.speed = 0;
         this.vel.x = damp2(this.vel.x, 0, 8, dt);
         this.vel.z = damp2(this.vel.z, 0, 8, dt);
@@ -40067,6 +40082,7 @@ void main() {
         aim: this.aimBlend,
         draw: this.draw,
         shove: this.shove,
+        crouch: this.crouching ? 1 : 0,
         grounded: this.grounded,
         time,
         dt
@@ -40078,14 +40094,14 @@ void main() {
       this.rig.root.updateMatrixWorld(true);
       return this.rig.bow.getWorldPosition(out);
     }
-    takeHit() {
+    takeHit(amount = 1) {
       if (this.invuln > 0 || this.dead) return;
       this.invuln = 0.4;
-      this.health--;
+      this.health = Math.max(0, this.health - amount);
       this.flash = 0.8;
       audio.hurt();
-      addShake(0.5);
-      vignetteFlash(0.6);
+      addShake(amount > 1 ? 0.75 : 0.5);
+      vignetteFlash(amount > 1 ? 0.85 : 0.6);
       updateHearts(this.health);
       flashPortrait();
       if (this.health <= 0) {
@@ -40199,6 +40215,96 @@ void main() {
     line.frustumCulled = false;
     return line;
   }
+  var VISION_SEGMENTS = 14;
+  function createVisionCone() {
+    const geo = new BufferGeometry();
+    const verts = new Float32Array((VISION_SEGMENTS + 2) * 3);
+    geo.setAttribute("position", new BufferAttribute(verts, 3));
+    const idx = [];
+    for (let i = 0; i < VISION_SEGMENTS; i++) idx.push(0, i + 1, i + 2);
+    geo.setIndex(idx);
+    const mat = new MeshBasicMaterial({
+      color: 16757859,
+      transparent: true,
+      opacity: 0.055,
+      depthWrite: false,
+      depthTest: false,
+      side: DoubleSide
+    });
+    const mesh = new Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    mesh.renderOrder = 3;
+    const lineGeo = new BufferGeometry();
+    lineGeo.setAttribute("position", geo.attributes.position);
+    const lineMat = new LineBasicMaterial({
+      color: 16761466,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      depthTest: false
+    });
+    const outline = new LineLoop(lineGeo, lineMat);
+    outline.frustumCulled = false;
+    outline.renderOrder = 4;
+    mesh.add(outline);
+    return mesh;
+  }
+  function enemyVisionRange(e) {
+    return DETECT_RANGE * (player && player.crouching ? VISION_CROUCH_FACTOR : 1);
+  }
+  function enemyHasLineOfSight(e) {
+    if (!player) return false;
+    const ax = e.pos.x, az = e.pos.z;
+    const dx = player.pos.x - ax, dz = player.pos.z - az;
+    const len = Math.hypot(dx, dz) || 1;
+    for (const c of world.colliders) {
+      const t = ((c.x - ax) * dx + (c.z - az) * dz) / (len * len);
+      if (t <= 0.02 || t >= 0.98) continue;
+      const px2 = ax + dx * t, pz2 = az + dz * t;
+      if (Math.hypot(px2 - c.x, pz2 - c.z) < c.r * 0.9) return false;
+    }
+    const eyeY = e.pos.y + 1.6;
+    const targetY = player.pos.y + (player.crouching ? 0.95 : 1.25);
+    for (let t = 0.12; t < 0.95; t += 0.1) {
+      if (terrainHeight(ax + dx * t, az + dz * t) + 0.18 > eyeY + (targetY - eyeY) * t) return false;
+    }
+    return true;
+  }
+  function enemyCanSeePlayer(e) {
+    if (!player || player.dead) return false;
+    const dx = player.pos.x - e.pos.x, dz = player.pos.z - e.pos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > enemyVisionRange(e)) return false;
+    if (dist > VISION_NEAR) {
+      const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
+      if ((dx * fx + dz * fz) / (dist || 1) < Math.cos(VISION_HALF_ANGLE)) return false;
+    }
+    return enemyHasLineOfSight(e);
+  }
+  function updateVisionCone(e, active) {
+    if (!active || e.alerted || killCam || !player.crouching) {
+      e.visionCone.visible = false;
+      return;
+    }
+    e.visionCone.visible = true;
+    const arr = e.visionCone.geometry.attributes.position.array;
+    const range = enemyVisionRange(e);
+    arr[0] = e.pos.x;
+    arr[1] = e.pos.y + 0.18;
+    arr[2] = e.pos.z;
+    const a0 = e.yaw - VISION_HALF_ANGLE;
+    for (let i = 0; i <= VISION_SEGMENTS; i++) {
+      const a = a0 + VISION_HALF_ANGLE * 2 * i / VISION_SEGMENTS;
+      const px2 = e.pos.x + Math.sin(a) * range;
+      const pz2 = e.pos.z + Math.cos(a) * range;
+      const j = (i + 1) * 3;
+      arr[j] = px2;
+      arr[j + 1] = terrainHeight(px2, pz2) + 0.18;
+      arr[j + 2] = pz2;
+    }
+    e.visionCone.geometry.attributes.position.needsUpdate = true;
+  }
   function createHealthBar() {
     const group = new Group();
     const bg = new Mesh(
@@ -40245,6 +40351,8 @@ void main() {
       scene.add(this.bar.group);
       this.aimLine = createAimLine();
       scene.add(this.aimLine);
+      this.visionCone = createVisionCone();
+      scene.add(this.visionCone);
       this.alertMark = createAlertMark();
       scene.add(this.alertMark);
       this.reset();
@@ -40271,6 +40379,7 @@ void main() {
       this.rig.visual.scale.set(1, 1, 1);
       this.bar.group.visible = false;
       this.aimLine.visible = false;
+      this.visionCone.visible = false;
       this.alertMark.visible = false;
       this.updateBar();
     }
@@ -40311,6 +40420,7 @@ void main() {
       this.alive = false;
       this.deathT = 0;
       this.aimLine.visible = false;
+      this.visionCone.visible = false;
       this.bar.group.visible = false;
       this.alertMark.visible = false;
       this.rig.visual.rotation.x = 0;
@@ -40318,8 +40428,6 @@ void main() {
       audio.kill();
       spawnLeafBurst(new Vector3(point.x, this.pos.y + 1.3, point.z));
       updateHUD();
-      const remaining = enemies.filter((e) => e.alive).length;
-      showToast(remaining > 0 ? `Arqueiro derrotado \u2014 ${remaining} restante(s)` : "O vale voltou a respirar");
       if (state.kills >= enemies.length) triggerWin();
     }
     update(dt, time, active) {
@@ -40338,9 +40446,10 @@ void main() {
       const dz = player.pos.z - this.pos.z;
       const horiz = Math.hypot(dx, dz);
       const toPlayerYaw = Math.atan2(dx, dz);
-      if (active && !this.alerted && !player.dead && state.endTimer <= 0 && horiz < DETECT_RANGE) {
+      if (active && !this.alerted && !player.dead && state.endTimer <= 0 && enemyCanSeePlayer(this)) {
         this.alert();
       }
+      updateVisionCone(this, active);
       if (this.alertMarkTimer > 0) {
         this.alertMarkTimer -= dt;
         if (this.alertMarkTimer <= 0) this.alertMark.visible = false;
@@ -40545,6 +40654,10 @@ void main() {
     return clamp2(1 - dist / 55, 0, 1);
   }
   function updateCamera(dt, realDt) {
+    if (killCam) {
+      updateKillCamCamera(realDt);
+      return;
+    }
     if (debugCam) {
       camYaw = debugCam.yaw;
       camPitch = debugCam.pitch;
@@ -40578,6 +40691,52 @@ void main() {
     camera.fov = currentFov;
     camera.updateProjectionMatrix();
   }
+  function updateKillCamCamera(realDt) {
+    const p = killCam.arrow.mesh.position;
+    const v = new Vector3(killCam.arrow.vel.x, killCam.arrow.vel.y, killCam.arrow.vel.z).normalize();
+    const side = new Vector3(-v.z, 0, v.x);
+    if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
+    else side.normalize();
+    const desired = new Vector3(
+      p.x - v.x * 2.6 + side.x * 1.3,
+      p.y + 0.75,
+      p.z - v.z * 2.6 + side.z * 1.3
+    );
+    const ground = surfaceHeight(desired.x, desired.z) + 0.3;
+    if (desired.y < ground) desired.y = ground;
+    camera.position.lerp(desired, 1 - Math.exp(-8 * realDt));
+    camera.lookAt(p.x + v.x * 1.3, p.y + 0.12, p.z + v.z * 1.3);
+    currentFov = damp2(currentFov, 42, 4, realDt);
+    camera.fov = currentFov;
+    camera.updateProjectionMatrix();
+  }
+  function predictKillingHeadshot(a, from) {
+    if (!a || a.owner !== "player") return null;
+    let px2 = from.x, py2 = from.y, pz2 = from.z;
+    let vx = a.vel.x, vy = a.vel.y, vz = a.vel.z;
+    const prev = new Vector3(px2, py2, pz2);
+    const next = new Vector3();
+    for (let i = 0; i < KILLCAM_LEAD_STEPS; i++) {
+      vy -= a.gravity * KILLCAM_STEP;
+      next.set(px2 + vx * KILLCAM_STEP, py2 + vy * KILLCAM_STEP, pz2 + vz * KILLCAM_STEP);
+      for (const e of enemies) {
+        if (!e.alive) continue;
+        const res = arrowHitsCharacter(prev, next, e.pos, 1.2, 0.55, 1.9, 0.38);
+        if (res.hit) return res.head && e.hp <= 100 ? e : null;
+      }
+      if (next.y <= surfaceHeight(next.x, next.z) + 0.05) return null;
+      if (Math.hypot(next.x, next.z) > PLAY_RADIUS + 4) return null;
+      px2 = next.x;
+      py2 = next.y;
+      pz2 = next.z;
+      prev.copy(next);
+    }
+    return null;
+  }
+  function startKillCam(a, target) {
+    killCam = { arrow: a, enemy: target, left: 3.4 };
+    for (const e of enemies) e.visionCone.visible = false;
+  }
   function updateSunlight(targetPos) {
     world.sun.position.copy(targetPos).addScaledVector(SUN_DIR, 70);
     world.sun.target.position.copy(targetPos);
@@ -40587,6 +40746,7 @@ void main() {
     camShake = Math.max(camShake, v);
   }
   function computeTimeScale() {
+    if (killCam && state.mode === "playing") return KILLCAM_TIME_SCALE;
     if (player && player.charging && !player.dead && !player.fainted && state.mode === "playing") {
       const ratio = clamp2(player.charge / MAX_CHARGE, 0, 1);
       return 1 - (1 - SLOW_MIN) * Math.pow(ratio, 3);
@@ -40650,8 +40810,6 @@ void main() {
     ".###..#.",
     "..##...."
   ];
-  var HUD_TIP_TEXT = "Segure o bot\xE3o direito para prender a respira\xE7\xE3o e carregar a flecha. Solte para atirar \u2014 se prender demais, voc\xEA desmaia!";
-  var HUD_CONTROLS_TEXT = "WASD mover \xB7 Mouse mirar \xB7 Segure dir. p/ armar \xB7 Solte p/ atirar \xB7 Clique esq. empurra \xB7 Shift dash \xB7 Espa\xE7o pular";
   var hudState = {
     visible: false,
     shownAt: 0,
@@ -40713,7 +40871,8 @@ void main() {
         if (player.holdTime >= FAINT_TIME - 0.7) status = "Sem ar!";
         else if (player.charge >= MAX_CHARGE) status = "Carga m\xE1x.";
         else status = "Mirando";
-      } else if (player.health <= 2) status = "Ferido";
+      } else if (player.crouching) status = "Furtivo";
+      else if (player.health <= 2) status = "Ferido";
     } else if (state.mode === "paused") status = "Pausa";
     if (status !== lastStatusText) {
       lastStatusText = status;
@@ -41033,31 +41192,6 @@ void main() {
       ctx.fillRect(bx + 2 + i, by + 2, Math.min(3, fillW - i), bh - 4);
     }
   }
-  function drawHudTip(ctx, w, h, now) {
-    let alpha;
-    if (hudState.tipVisible) alpha = Math.min(1, (now - hudState.tipShownAt) / 350);
-    else alpha = Math.max(0, 1 - (now - hudState.tipHiddenAt) / 350);
-    if (alpha <= 0.01) return 0;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.font = "400 12px VT323";
-    const lines = hudWrapLines(ctx, HUD_TIP_TEXT, Math.min(210, w * 0.46));
-    let textW = 0;
-    for (const ln of lines) textW = Math.max(textW, ctx.measureText(ln).width);
-    const padX = 7, padY = 5, lineH = 12;
-    const boxW = Math.ceil(textW) + padX * 2;
-    const boxH = lines.length * lineH + padY * 2;
-    const bx = Math.round((w - boxW) / 2), by = 30;
-    drawHudBox(ctx, bx, by, boxW, boxH, HUDC.border, HUDC.bg, 2, 3);
-    ctx.textAlign = "center";
-    ctx.textBaseline = "top";
-    ctx.fillStyle = HUDC.cream;
-    for (let i = 0; i < lines.length; i++) {
-      ctx.fillText(lines[i], Math.round(w / 2), by + padY + i * lineH);
-    }
-    ctx.restore();
-    return by + boxH + 4;
-  }
   function drawHudToast(ctx, w, h, now, tipBottom) {
     if (!hudState.toastText) return;
     let alpha;
@@ -41114,26 +41248,181 @@ void main() {
     ctx.fillStyle = `rgba(255, 224, 122, ${alpha.toFixed(3)})`;
     for (const [x, y, bw, bh] of bars) ctx.fillRect(x, y, bw, bh);
   }
-  function drawHudControlsHint(ctx, w, h, now) {
-    const elapsed = (now - hudState.shownAt) / 1e3;
-    let alpha = 1;
-    if (elapsed > 5.85) alpha = 1 - 0.88 * Math.min(1, (elapsed - 5.85) / 3.15);
-    let fs = 8;
-    ctx.font = `400 ${fs}px VT323`;
-    while (fs > 5 && ctx.measureText(HUD_CONTROLS_TEXT).width > w - 16) {
-      fs--;
-      ctx.font = `400 ${fs}px VT323`;
-    }
+  function drawWorldMap(ctx, w, h, now) {
+    ctx.fillStyle = "#060a0c";
+    ctx.fillRect(0, 0, w, h);
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.font = "700 10px Silkscreen";
+    ctx.fillStyle = "#06030f";
+    ctx.fillText("MAPA DO VALE", 11, 9);
+    ctx.fillStyle = "#f4ead4";
+    ctx.fillText("MAPA DO VALE", 10, 8);
+    ctx.textAlign = "right";
+    ctx.font = "400 5px 'Press Start 2P'";
+    ctx.fillStyle = "#c7d3fa";
+    ctx.fillText("TAB FECHAR", w - 10, 12);
+    const size = Math.min(h - 32, Math.round(w * 0.54));
+    const mx = 10, my = 24;
+    const cx = mx + size / 2, cy = my + size / 2;
+    const R = size / 2 - 2;
+    const sc = R / (PLAY_RADIUS + 2);
+    const mapX = (x) => cx + x * sc;
+    const mapZ = (z) => cy + z * sc;
     ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "bottom";
-    ctx.fillStyle = HUDC.dark;
-    ctx.fillText(HUD_CONTROLS_TEXT, Math.round(w / 2) + 1, h - 5 + 1);
-    ctx.fillStyle = HUDC.cream;
-    ctx.fillText(HUD_CONTROLS_TEXT, Math.round(w / 2), h - 5);
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = "#0a171b";
+    ctx.fillRect(mx, my, size, size);
+    ctx.strokeStyle = "rgba(199,211,250,0.12)";
+    ctx.lineWidth = 1;
+    for (const r of [0.33, 0.66]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(cx - R, cy);
+    ctx.lineTo(cx + R, cy);
+    ctx.moveTo(cx, cy - R);
+    ctx.lineTo(cx, cy + R);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(mapX(WATER.x), mapZ(WATER.z), WATER.radius * sc, 0, Math.PI * 2);
+    ctx.fillStyle = "#34507a";
+    ctx.fill();
+    ctx.strokeStyle = "#7ea2d2";
+    ctx.stroke();
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    for (const path of PATHS) {
+      ctx.beginPath();
+      path.forEach(([x, z], i) => i ? ctx.lineTo(mapX(x), mapZ(z)) : ctx.moveTo(mapX(x), mapZ(z)));
+      ctx.strokeStyle = "#5f523f";
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.strokeStyle = "#c2aa8c";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    LANDMARKS.forEach((lm, i) => {
+      const x = mapX(lm.x), z = mapZ(lm.z);
+      ctx.beginPath();
+      ctx.moveTo(x, z - 4.5);
+      ctx.lineTo(x + 4.5, z);
+      ctx.lineTo(x, z + 4.5);
+      ctx.lineTo(x - 4.5, z);
+      ctx.closePath();
+      ctx.fillStyle = "#ffd36a";
+      ctx.fill();
+      ctx.strokeStyle = "#17132e";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = "#17132e";
+      ctx.font = "700 5px Silkscreen";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(i + 1), x, z + 0.5);
+    });
+    for (const e of enemies) {
+      if (!e.alive) continue;
+      const ex = mapX(e.pos.x), ez = mapZ(e.pos.z);
+      const range = enemyVisionRange(e) * sc;
+      const dirA = Math.atan2(Math.cos(e.yaw), Math.sin(e.yaw));
+      ctx.beginPath();
+      ctx.moveTo(ex, ez);
+      ctx.arc(ex, ez, range, dirA - VISION_HALF_ANGLE, dirA + VISION_HALF_ANGLE);
+      ctx.closePath();
+      ctx.fillStyle = e.alerted ? "rgba(255, 80, 60, 0.10)" : "rgba(255, 180, 80, 0.09)";
+      ctx.fill();
+      if (!e.alerted) {
+        ctx.strokeStyle = "rgba(255, 180, 80, 0.24)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+      ctx.fillStyle = e.alerted ? "#ff4a3c" : "#ff9b62";
+      ctx.fillRect(Math.round(ex) - 2, Math.round(ez) - 2, 4, 4);
+    }
+    const px2 = mapX(player.pos.x), pz2 = mapZ(player.pos.z);
+    ctx.save();
+    ctx.translate(px2, pz2);
+    ctx.rotate(Math.PI - player.yaw);
+    ctx.beginPath();
+    ctx.moveTo(0, -5.5);
+    ctx.lineTo(4.2, 4);
+    ctx.lineTo(0, 1.8);
+    ctx.lineTo(-4.2, 4);
+    ctx.closePath();
+    ctx.fillStyle = "#f4ead4";
+    ctx.fill();
+    ctx.strokeStyle = "#17132e";
+    ctx.lineWidth = 1;
+    ctx.stroke();
     ctx.restore();
+    ctx.restore();
+    ctx.strokeStyle = "#c7d3fa";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = "#14112b";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(mx - 1, my - 1, size + 2, size + 2);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.font = "700 6px Silkscreen";
+    ctx.fillStyle = "#f4ead4";
+    ctx.fillText("N", cx, cy - R + 4);
+    const sx = mx + size + 10;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.font = "400 5px 'Press Start 2P'";
+    ctx.fillStyle = "#ffd36a";
+    ctx.fillText("LEGENDA", sx, my + 1);
+    ctx.fillStyle = "#17132e";
+    ctx.fillRect(sx, my + 16, 7, 5);
+    ctx.fillStyle = "#ffd36a";
+    ctx.fillRect(sx, my + 16, 7, 5);
+    ctx.font = "400 12px VT323";
+    ctx.fillStyle = "#f4ead4";
+    ctx.fillText("VOC\xCA", sx + 12, my + 10);
+    ctx.fillStyle = "#ff9b62";
+    ctx.fillRect(sx + 2, my + 27, 4, 4);
+    ctx.fillText("ARQUEIRO", sx + 12, my + 22);
+    ctx.strokeStyle = "#ffb463";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(sx + 1, my + 37, 6, 6);
+    ctx.fillStyle = "#f4ead4";
+    ctx.fillText("CAMPO DE VIS\xC3O", sx + 12, my + 34);
+    ctx.font = "400 5px 'Press Start 2P'";
+    ctx.fillStyle = "#ffd36a";
+    ctx.fillText("LOCAIS", sx, my + 58);
+    ctx.font = "400 12px VT323";
+    LANDMARKS.forEach((lm, i) => {
+      const yy = my + 70 + i * 13;
+      ctx.fillStyle = "#ffd36a";
+      ctx.fillText(`${i + 1}`, sx, yy);
+      ctx.fillStyle = "#f4ead4";
+      ctx.fillText(lm.name.toUpperCase(), sx + 12, yy);
+    });
+    ctx.font = "400 12px VT323";
+    ctx.fillStyle = player.crouching ? "#ffd36a" : "#87927f";
+    ctx.fillText(player.crouching ? "FURTIVO" : "EM P\xC9", sx, my + 162);
   }
+  function toggleMap() {
+    if (state.mode === "playing" && !killCam && !player.dead && state.endTimer <= 0) {
+      state.mode = "map";
+      if (player.charging) {
+        player.charging = false;
+        player.charge = 0;
+      }
+    } else if (state.mode === "map") {
+      state.mode = "playing";
+      if (document.pointerLockElement !== canvas) requestLock();
+    }
+  }
+  var HUD_ZOOM = 1.5;
   function drawHud() {
     const ctx = hudCtx;
     const w = hudCanvas.width, h = hudCanvas.height;
@@ -41141,15 +41430,28 @@ void main() {
     ctx.clearRect(0, 0, w, h);
     if (!hudState.visible || w < 10 || h < 10) return;
     const now = performance.now();
+    if (killCam) {
+      const bar = Math.max(10, Math.round(h * 0.075));
+      ctx.fillStyle = "#020305";
+      ctx.fillRect(0, 0, w, bar);
+      ctx.fillRect(0, h - bar, w, bar);
+      return;
+    }
+    if (state.mode === "map") {
+      drawWorldMap(ctx, w, h, now);
+      return;
+    }
+    ctx.save();
+    ctx.scale(HUD_ZOOM, HUD_ZOOM);
+    const vw = w / HUD_ZOOM, vh = h / HUD_ZOOM;
     drawHudTopLeft(ctx);
-    drawHudTopRight(ctx, w, now);
-    drawHudReticle(ctx, w, h);
-    if (hudState.chargeShow) drawHudCharge(ctx, w, h, now);
-    const tipBottom = drawHudTip(ctx, w, h, now);
-    drawHudToast(ctx, w, h, now, tipBottom);
-    drawHudVignette(ctx, w, h, now);
-    drawHudHitmarker(ctx, w, h, now);
-    drawHudControlsHint(ctx, w, h, now);
+    drawHudTopRight(ctx, vw, now);
+    drawHudReticle(ctx, vw, vh);
+    if (hudState.chargeShow) drawHudCharge(ctx, vw, vh, now);
+    drawHudToast(ctx, vw, vh, now, 0);
+    drawHudVignette(ctx, vw, vh, now);
+    drawHudHitmarker(ctx, vw, vh, now);
+    ctx.restore();
   }
   function releaseArrow() {
     if (state.mode !== "playing" || player.dead || player.fainted || state.endTimer > 0) return;
@@ -41215,7 +41517,7 @@ void main() {
           if (!e.alive) continue;
           const res = arrowHitsCharacter(prev, next, e.pos, 1.2, 0.55, 1.9, 0.38);
           if (res.hit) {
-            const dmg = res.head ? 70 : 50;
+            const dmg = res.head ? 100 : 50;
             e.takeDamage(dmg, next);
             state.hits++;
             hitmarker();
@@ -41226,7 +41528,7 @@ void main() {
       } else if (!player.dead && state.endTimer <= 0) {
         const res = arrowHitsCharacter(prev, next, player.pos, 1.25, 0.6, 1.95, 0.42);
         if (res.hit) {
-          player.takeHit();
+          player.takeHit(res.head ? 2 : 1);
           hit = true;
         }
       }
@@ -41243,6 +41545,7 @@ void main() {
         } else {
           spawnBurst(new Vector3(next.x, sy + 0.05, next.z), [11049586, 8090722], 4, { gravity: -6, speed: 1.8 });
         }
+        if (killCam && killCam.arrow === a) killCam = null;
         a.stuck = true;
         a.stuckT = 2.2;
         a.mesh.position.copy(next);
@@ -41254,6 +41557,10 @@ void main() {
         removeArrow(a);
         arrows.splice(i, 1);
         continue;
+      }
+      if (!killCam && a.owner === "player" && state.endTimer <= 0) {
+        const target = predictKillingHeadshot(a, next);
+        if (target) startKillCam(a, target);
       }
       a.life -= dt;
       if (a.life <= 0) {
@@ -41375,6 +41682,7 @@ void main() {
     ps1FxEl.style.setProperty("--ps1-grain-dy", `${-53 * scale * 15}px`);
   }
   function showOverlay(kind) {
+    killCam = null;
     overlayEl.dataset.kind = kind;
     overlayEl.classList.remove("hidden");
     hudState.visible = false;
@@ -41418,6 +41726,7 @@ void main() {
             <p><b>Bot\xE3o esquerdo</b> empurra</p>
             <p><b>Shift</b> dash \xB7 <b>Espa\xE7o</b> pula</p>
             <p><b>Esc</b> pausa \xB7 <b>R</b> reinicia \xB7 <b>M</b> som</p>
+            <p><b>Tab</b> mapa \xB7 <b>C</b> furtivo</p>
           </div>
           <div class="ui-help-col">
             <div class="ui-help-head">CONTROLE</div>
@@ -41427,6 +41736,7 @@ void main() {
             <p><b>L2</b> empurra \xB7 <b>A</b> pula</p>
             <p><b>R1</b> dash \xB7 <b>Start</b> pausa</p>
             <p><b>A / Start</b> confirmam o menu</p>
+            <p><b>Select</b> mapa \xB7 segure <b>L3</b> furtivo</p>
           </div>
         </div>
         <div class="ui-help-warn">Prender a respira\xE7\xE3o por 2,5 s faz o arqueiro desmaiar.</div>
@@ -41434,7 +41744,6 @@ void main() {
       <nav class="menu-list ui-help-nav" role="menu">
         ${menuItem("back", "Voltar", true)}
       </nav>
-      <div class="ui-footer"><span>VALE DAS FLECHAS</span><span class="ui-keys"><b>ESC</b> voltar</span></div>
     </div>`;
     }
     if (kind === "paused") {
@@ -41506,9 +41815,9 @@ void main() {
     player.controlLocked = false;
     updateHUD();
     requestLock();
-    showToast("Siga as trilhas de pedra e explore o vale", 2800);
   }
   function resetGame() {
+    killCam = null;
     player.reset();
     for (const e of enemies) e.reset();
     for (const a of arrows) removeArrow(a);
@@ -41587,12 +41896,16 @@ void main() {
       if (world.discovered.has(lm.id)) continue;
       if (Math.hypot(player.pos.x - lm.x, player.pos.z - lm.z) < lm.r) {
         world.discovered.add(lm.id);
-        if (lm.id !== "clareira") showToast(`Voc\xEA chegou \xE0s ${lm.name}`);
       }
     }
   }
   function onKeyDown(e) {
     if (e.code === "Space") e.preventDefault();
+    if (e.code === "Tab") {
+      e.preventDefault();
+      if (overlayEl.classList.contains("hidden") && (state.mode === "playing" || state.mode === "map")) toggleMap();
+      return;
+    }
     const wasDown = keys.has(e.code);
     keys.add(e.code);
     if (!overlayEl.classList.contains("hidden") && !e.repeat) {
@@ -41701,13 +42014,14 @@ void main() {
         gamepad.lookX = 0;
         gamepad.lookY = 0;
         gamepad.jumpHeld = false;
+        gamepad.crouchHeld = false;
         gamepad.prev = {};
       }
       return;
     }
     if (!gamepad.connected) {
       gamepad.connected = true;
-      showToast("Controle conectado \u2014 R2 atira, A pula, L2 empurra, R1 dash", 3600);
+      showToast("Controle conectado.", 1800);
     }
     const ax = gp.axes || [];
     const dead = (v) => Math.abs(v) < 0.18 ? 0 : (v - Math.sign(v) * 0.18) / 0.82;
@@ -41742,6 +42056,12 @@ void main() {
       if (!cur.rt && prev.rt) endCharge();
       if (edge("rb")) player.dash();
       if (edge("start")) pauseGame();
+      gamepad.crouchHeld = dn(10);
+      if (edge("back")) toggleMap();
+    } else if (state.mode === "map") {
+      gamepad.jumpHeld = false;
+      gamepad.crouchHeld = false;
+      if (edge("back")) toggleMap();
     } else if (state.mode === "menu" || state.mode === "paused" || state.mode === "won" || state.mode === "lost") {
       gamepad.jumpHeld = false;
       if (edge("up")) moveOverlayFocus(-1);
@@ -41752,6 +42072,7 @@ void main() {
       }
     } else {
       gamepad.jumpHeld = false;
+      gamepad.crouchHeld = false;
     }
     gamepad.prev = cur;
   }
@@ -41762,6 +42083,10 @@ void main() {
     last = now;
     const time = now / 1e3;
     const dt = realDt * computeTimeScale();
+    if (killCam) {
+      killCam.left -= realDt;
+      if (killCam.left <= 0) killCam = null;
+    }
     pollGamepad();
     if (state.mode === "menu") {
       menuAngle += dt * 0.05;
@@ -41913,7 +42238,9 @@ void main() {
         arrows: arrows.length,
         camYaw,
         camPitch,
-        pad: gamepad.connected
+        pad: gamepad.connected,
+        killCam: !!killCam,
+        crouching: !!(player && player.crouching)
       }),
       teleport: (x, z) => {
         player.pos.set(x, playerGroundHeight(x, z), z);

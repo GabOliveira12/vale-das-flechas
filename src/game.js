@@ -6,6 +6,8 @@ import {
   SUN_DIR,
   LANDMARKS,
   ARCHER_SPAWNS,
+  WATER,
+  PATHS,
   LOGO,
   terrainHeight,
   surfaceHeight,
@@ -24,6 +26,13 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 const FORWARD = new THREE.Vector3(0, 0, 1);
 const DETECT_RANGE = 30;
+const VISION_HALF_ANGLE = Math.PI / 3;
+const VISION_CROUCH_FACTOR = 0.55;
+const VISION_NEAR = 2.2;
+const CROUCH_SPEED_FACTOR = 0.55;
+const KILLCAM_TIME_SCALE = 0.16;
+const KILLCAM_LEAD_STEPS = 15;
+const KILLCAM_STEP = 1 / 60;
 const LEASH_RANGE = 24;
 const PLAYER_RADIUS = 0.42;
 const MAX_CHARGE = 0.7;
@@ -196,6 +205,7 @@ let menuAngle = 0;
 let locked = false;
 let pointerLockFailed = false;
 let debugCam = null;
+let killCam = null;
 
 // Input.
 const keys = new Set();
@@ -206,6 +216,7 @@ const gamepad = {
   lookX: 0,
   lookY: 0,
   jumpHeld: false,
+  crouchHeld: false,
   swallowA: false,
   prev: {},
 };
@@ -307,6 +318,7 @@ function updateTrail(a) {
 }
 
 function removeArrow(a) {
+  if (killCam && killCam.arrow === a) killCam = null;
   scene.remove(a.mesh);
   scene.remove(a.trail.line);
   a.trail.line.geometry.dispose();
@@ -444,6 +456,7 @@ class Player {
     this.velY = 0;
     this.yaw = PLAYER_START.yaw;
     this.grounded = true;
+    this.crouching = false;
     this.speed = 0;
     this.moveAmount = 0;
     this.walkPhase = 0;
@@ -477,6 +490,7 @@ class Player {
     this.velY = 0;
     this.yaw = PLAYER_START.yaw;
     this.grounded = true;
+    this.crouching = false;
     this.speed = 0;
     this.moveAmount = 0;
     this.walkPhase = 0;
@@ -533,9 +547,10 @@ class Player {
       return;
     }
 
-    const control = state.endTimer <= 0 && state.mode === 'playing';
+    const control = state.endTimer <= 0 && state.mode === 'playing' && !killCam;
 
     if (control) {
+    this.crouching = keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight') || gamepad.crouchHeld;
       const cf = new THREE.Vector3(Math.sin(camYaw), 0, Math.cos(camYaw));
       const cr = new THREE.Vector3(-Math.cos(camYaw), 0, Math.sin(camYaw));
       let ix = 0;
@@ -560,7 +575,7 @@ class Player {
         this.vel.x = this.dashVel.x;
         this.vel.z = this.dashVel.y;
       } else {
-        const targetSpeed = 6.0 * (inWater ? 0.55 : 1);
+        const targetSpeed = 6.0 * (inWater ? 0.55 : 1) * (this.crouching ? CROUCH_SPEED_FACTOR : 1);
         const desired = move.multiplyScalar(targetSpeed);
         this.vel.x = damp(this.vel.x, desired.x, 10, dt);
         this.vel.z = damp(this.vel.z, desired.z, 10, dt);
@@ -582,6 +597,7 @@ class Player {
         audio.jump();
       }
     } else {
+      this.crouching = false;
       this.speed = 0;
       this.vel.x = damp(this.vel.x, 0, 8, dt);
       this.vel.z = damp(this.vel.z, 0, 8, dt);
@@ -653,6 +669,7 @@ class Player {
       aim: this.aimBlend,
       draw: this.draw,
       shove: this.shove,
+      crouch: this.crouching ? 1 : 0,
       grounded: this.grounded,
       time,
       dt,
@@ -667,14 +684,14 @@ class Player {
     return this.rig.bow.getWorldPosition(out);
   }
 
-  takeHit() {
+  takeHit(amount = 1) {
     if (this.invuln > 0 || this.dead) return;
     this.invuln = 0.4;
-    this.health--;
+    this.health = Math.max(0, this.health - amount);
     this.flash = 0.8;
     audio.hurt();
-    addShake(0.5);
-    vignetteFlash(0.6);
+    addShake(amount > 1 ? 0.75 : 0.5);
+    vignetteFlash(amount > 1 ? 0.85 : 0.6);
     updateHearts(this.health);
     flashPortrait();
     if (this.health <= 0) {
@@ -796,6 +813,104 @@ function createAimLine() {
   return line;
 }
 
+const VISION_SEGMENTS = 14;
+function createVisionCone() {
+  const geo = new THREE.BufferGeometry();
+  const verts = new Float32Array((VISION_SEGMENTS + 2) * 3);
+  geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+  const idx = [];
+  for (let i = 0; i < VISION_SEGMENTS; i++) idx.push(0, i + 1, i + 2);
+  geo.setIndex(idx);
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0xffb463,
+    transparent: true,
+    opacity: 0.055,
+    depthWrite: false,
+    depthTest: false,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  mesh.renderOrder = 3;
+
+  // Borda do cone: mesma posição, sem os triângulos (contorno bem legível).
+  const lineGeo = new THREE.BufferGeometry();
+  lineGeo.setAttribute('position', geo.attributes.position);
+  const lineMat = new THREE.LineBasicMaterial({
+    color: 0xffc27a,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    depthTest: false,
+  });
+  const outline = new THREE.LineLoop(lineGeo, lineMat);
+  outline.frustumCulled = false;
+  outline.renderOrder = 4;
+  mesh.add(outline);
+  return mesh;
+}
+
+function enemyVisionRange(e) {
+  return DETECT_RANGE * (player && player.crouching ? VISION_CROUCH_FACTOR : 1);
+}
+
+function enemyHasLineOfSight(e) {
+  if (!player) return false;
+  const ax = e.pos.x, az = e.pos.z;
+  const dx = player.pos.x - ax, dz = player.pos.z - az;
+  const len = Math.hypot(dx, dz) || 1;
+  // Objetos do cenário bloqueiam a visão (é o que permite usar cobertura).
+  for (const c of world.colliders) {
+    const t = ((c.x - ax) * dx + (c.z - az) * dz) / (len * len);
+    if (t <= 0.02 || t >= 0.98) continue;
+    const px = ax + dx * t, pz = az + dz * t;
+    if (Math.hypot(px - c.x, pz - c.z) < c.r * 0.9) return false;
+  }
+  // O relevo também pode esconder o jogador.
+  const eyeY = e.pos.y + 1.6;
+  const targetY = player.pos.y + (player.crouching ? 0.95 : 1.25);
+  for (let t = 0.12; t < 0.95; t += 0.1) {
+    if (terrainHeight(ax + dx * t, az + dz * t) + 0.18 > eyeY + (targetY - eyeY) * t) return false;
+  }
+  return true;
+}
+
+function enemyCanSeePlayer(e) {
+  if (!player || player.dead) return false;
+  const dx = player.pos.x - e.pos.x, dz = player.pos.z - e.pos.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist > enemyVisionRange(e)) return false;
+  if (dist > VISION_NEAR) {
+    const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
+    if ((dx * fx + dz * fz) / (dist || 1) < Math.cos(VISION_HALF_ANGLE)) return false;
+  }
+  return enemyHasLineOfSight(e);
+}
+
+function updateVisionCone(e, active) {
+  // No mundo, o cone aparece só no modo furtivo (agachado); o mapa mostra sempre.
+  if (!active || e.alerted || killCam || !player.crouching) {
+    e.visionCone.visible = false;
+    return;
+  }
+  e.visionCone.visible = true;
+  const arr = e.visionCone.geometry.attributes.position.array;
+  const range = enemyVisionRange(e);
+  arr[0] = e.pos.x; arr[1] = e.pos.y + 0.18; arr[2] = e.pos.z;
+  const a0 = e.yaw - VISION_HALF_ANGLE;
+  for (let i = 0; i <= VISION_SEGMENTS; i++) {
+    const a = a0 + (VISION_HALF_ANGLE * 2 * i) / VISION_SEGMENTS;
+    const px = e.pos.x + Math.sin(a) * range;
+    const pz = e.pos.z + Math.cos(a) * range;
+    const j = (i + 1) * 3;
+    arr[j] = px;
+    arr[j + 1] = terrainHeight(px, pz) + 0.18;
+    arr[j + 2] = pz;
+  }
+  e.visionCone.geometry.attributes.position.needsUpdate = true;
+}
+
 function createHealthBar() {
   const group = new THREE.Group();
   const bg = new THREE.Mesh(
@@ -843,6 +958,8 @@ class Archer {
     scene.add(this.bar.group);
     this.aimLine = createAimLine();
     scene.add(this.aimLine);
+    this.visionCone = createVisionCone();
+    scene.add(this.visionCone);
     this.alertMark = createAlertMark();
     scene.add(this.alertMark);
     this.reset();
@@ -870,6 +987,7 @@ class Archer {
     this.rig.visual.scale.set(1, 1, 1);
     this.bar.group.visible = false;
     this.aimLine.visible = false;
+    this.visionCone.visible = false;
     this.alertMark.visible = false;
     this.updateBar();
   }
@@ -914,6 +1032,7 @@ class Archer {
     this.alive = false;
     this.deathT = 0;
     this.aimLine.visible = false;
+    this.visionCone.visible = false;
     this.bar.group.visible = false;
     this.alertMark.visible = false;
     this.rig.visual.rotation.x = 0;
@@ -921,8 +1040,6 @@ class Archer {
     audio.kill();
     spawnLeafBurst(new THREE.Vector3(point.x, this.pos.y + 1.3, point.z));
     updateHUD();
-    const remaining = enemies.filter((e) => e.alive).length;
-    showToast(remaining > 0 ? `Arqueiro derrotado — ${remaining} restante(s)` : 'O vale voltou a respirar');
     if (state.kills >= enemies.length) triggerWin();
   }
 
@@ -945,10 +1062,11 @@ class Archer {
     const horiz = Math.hypot(dx, dz);
     const toPlayerYaw = Math.atan2(dx, dz);
 
-    // Detecção.
-    if (active && !this.alerted && !player.dead && state.endTimer <= 0 && horiz < DETECT_RANGE) {
+    // Detecção por visão: cone frontal + alcance + linha de visão (cobertura).
+    if (active && !this.alerted && !player.dead && state.endTimer <= 0 && enemyCanSeePlayer(this)) {
       this.alert();
     }
+    updateVisionCone(this, active);
 
     if (this.alertMarkTimer > 0) {
       this.alertMarkTimer -= dt;
@@ -1176,6 +1294,10 @@ function spatialVolume(dist) {
 
 // ---- Câmera --------------------------------------------------------------
 function updateCamera(dt, realDt) {
+  if (killCam) {
+    updateKillCamCamera(realDt);
+    return;
+  }
   if (debugCam) {
     camYaw = debugCam.yaw;
     camPitch = debugCam.pitch;
@@ -1214,6 +1336,53 @@ function updateCamera(dt, realDt) {
   camera.updateProjectionMatrix();
 }
 
+function updateKillCamCamera(realDt) {
+  const p = killCam.arrow.mesh.position;
+  const v = new THREE.Vector3(killCam.arrow.vel.x, killCam.arrow.vel.y, killCam.arrow.vel.z).normalize();
+  const side = new THREE.Vector3(-v.z, 0, v.x);
+  if (side.lengthSq() < 0.0001) side.set(1, 0, 0);
+  else side.normalize();
+  const desired = new THREE.Vector3(
+    p.x - v.x * 2.6 + side.x * 1.3,
+    p.y + 0.75,
+    p.z - v.z * 2.6 + side.z * 1.3,
+  );
+  const ground = surfaceHeight(desired.x, desired.z) + 0.3;
+  if (desired.y < ground) desired.y = ground;
+  camera.position.lerp(desired, 1 - Math.exp(-8 * realDt));
+  camera.lookAt(p.x + v.x * 1.3, p.y + 0.12, p.z + v.z * 1.3);
+  currentFov = damp(currentFov, 42, 4, realDt);
+  camera.fov = currentFov;
+  camera.updateProjectionMatrix();
+}
+
+function predictKillingHeadshot(a, from) {
+  if (!a || a.owner !== 'player') return null;
+  let px = from.x, py = from.y, pz = from.z;
+  let vx = a.vel.x, vy = a.vel.y, vz = a.vel.z;
+  const prev = new THREE.Vector3(px, py, pz);
+  const next = new THREE.Vector3();
+  for (let i = 0; i < KILLCAM_LEAD_STEPS; i++) {
+    vy -= a.gravity * KILLCAM_STEP;
+    next.set(px + vx * KILLCAM_STEP, py + vy * KILLCAM_STEP, pz + vz * KILLCAM_STEP);
+    for (const e of enemies) {
+      if (!e.alive) continue;
+      const res = arrowHitsCharacter(prev, next, e.pos, 1.2, 0.55, 1.9, 0.38);
+      if (res.hit) return res.head && e.hp <= 100 ? e : null;
+    }
+    if (next.y <= surfaceHeight(next.x, next.z) + 0.05) return null;
+    if (Math.hypot(next.x, next.z) > PLAY_RADIUS + 4) return null;
+    px = next.x; py = next.y; pz = next.z;
+    prev.copy(next);
+  }
+  return null;
+}
+
+function startKillCam(a, target) {
+  killCam = { arrow: a, enemy: target, left: 3.4 };
+  for (const e of enemies) e.visionCone.visible = false;
+}
+
 function updateSunlight(targetPos) {
   world.sun.position.copy(targetPos).addScaledVector(SUN_DIR, 70);
   world.sun.target.position.copy(targetPos);
@@ -1225,6 +1394,7 @@ function addShake(v) {
 }
 
 function computeTimeScale() {
+  if (killCam && state.mode === 'playing') return KILLCAM_TIME_SCALE;
   if (player && player.charging && !player.dead && !player.fainted && state.mode === 'playing') {
     const ratio = clamp(player.charge / MAX_CHARGE, 0, 1);
     return 1 - (1 - SLOW_MIN) * Math.pow(ratio, 3);
@@ -1361,7 +1531,8 @@ function updateCozyHud() {
       if (player.holdTime >= FAINT_TIME - 0.7) status = 'Sem ar!';
       else if (player.charge >= MAX_CHARGE) status = 'Carga máx.';
       else status = 'Mirando';
-    } else if (player.health <= 2) status = 'Ferido';
+    } else if (player.crouching) status = 'Furtivo';
+    else if (player.health <= 2) status = 'Ferido';
   } else if (state.mode === 'paused') status = 'Pausa';
   if (status !== lastStatusText) {
     lastStatusText = status;
@@ -1803,6 +1974,190 @@ function drawHudControlsHint(ctx, w, h, now) {
   ctx.restore();
 }
 
+
+// ---- Mapa do vale (Tab) ---------------------------------------------------
+function drawWorldMap(ctx, w, h, now) {
+  ctx.fillStyle = '#060a0c';
+  ctx.fillRect(0, 0, w, h);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.font = "700 10px Silkscreen";
+  ctx.fillStyle = '#06030f';
+  ctx.fillText('MAPA DO VALE', 11, 9);
+  ctx.fillStyle = '#f4ead4';
+  ctx.fillText('MAPA DO VALE', 10, 8);
+  ctx.textAlign = 'right';
+  ctx.font = "400 5px 'Press Start 2P'";
+  ctx.fillStyle = '#c7d3fa';
+  ctx.fillText('TAB FECHAR', w - 10, 12);
+
+  const size = Math.min(h - 32, Math.round(w * 0.54));
+  const mx = 10, my = 24;
+  const cx = mx + size / 2, cy = my + size / 2;
+  const R = size / 2 - 2;
+  const sc = R / (PLAY_RADIUS + 2);
+  const mapX = (x) => cx + x * sc;
+  const mapZ = (z) => cy + z * sc;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = '#0a171b';
+  ctx.fillRect(mx, my, size, size);
+
+  // grade e eixos
+  ctx.strokeStyle = 'rgba(199,211,250,0.12)';
+  ctx.lineWidth = 1;
+  for (const r of [0.33, 0.66]) {
+    ctx.beginPath(); ctx.arc(cx, cy, R * r, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.moveTo(cx - R, cy); ctx.lineTo(cx + R, cy);
+  ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R);
+  ctx.stroke();
+
+  // água
+  ctx.beginPath();
+  ctx.arc(mapX(WATER.x), mapZ(WATER.z), WATER.radius * sc, 0, Math.PI * 2);
+  ctx.fillStyle = '#34507a';
+  ctx.fill();
+  ctx.strokeStyle = '#7ea2d2';
+  ctx.stroke();
+
+  // trilhas
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  for (const path of PATHS) {
+    ctx.beginPath();
+    path.forEach(([x, z], i) => (i ? ctx.lineTo(mapX(x), mapZ(z)) : ctx.moveTo(mapX(x), mapZ(z))));
+    ctx.strokeStyle = '#5f523f';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.strokeStyle = '#c2aa8c';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  // locais numerados
+  LANDMARKS.forEach((lm, i) => {
+    const x = mapX(lm.x), z = mapZ(lm.z);
+    ctx.beginPath();
+    ctx.moveTo(x, z - 4.5); ctx.lineTo(x + 4.5, z); ctx.lineTo(x, z + 4.5); ctx.lineTo(x - 4.5, z);
+    ctx.closePath();
+    ctx.fillStyle = '#ffd36a';
+    ctx.fill();
+    ctx.strokeStyle = '#17132e';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#17132e';
+    ctx.font = "700 5px Silkscreen";
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(i + 1), x, z + 0.5);
+  });
+
+  // arqueiros + cones de visão (mostra o alcance real; diminui ao agachar)
+  for (const e of enemies) {
+    if (!e.alive) continue;
+    const ex = mapX(e.pos.x), ez = mapZ(e.pos.z);
+    const range = enemyVisionRange(e) * sc;
+    const dirA = Math.atan2(Math.cos(e.yaw), Math.sin(e.yaw));
+    ctx.beginPath();
+    ctx.moveTo(ex, ez);
+    ctx.arc(ex, ez, range, dirA - VISION_HALF_ANGLE, dirA + VISION_HALF_ANGLE);
+    ctx.closePath();
+    ctx.fillStyle = e.alerted ? 'rgba(255, 80, 60, 0.10)' : 'rgba(255, 180, 80, 0.09)';
+    ctx.fill();
+    if (!e.alerted) {
+      ctx.strokeStyle = 'rgba(255, 180, 80, 0.24)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    ctx.fillStyle = e.alerted ? '#ff4a3c' : '#ff9b62';
+    ctx.fillRect(Math.round(ex) - 2, Math.round(ez) - 2, 4, 4);
+  }
+
+  // jogador
+  const px = mapX(player.pos.x), pz = mapZ(player.pos.z);
+  ctx.save();
+  ctx.translate(px, pz);
+  ctx.rotate(Math.PI - player.yaw);
+  ctx.beginPath();
+  ctx.moveTo(0, -5.5); ctx.lineTo(4.2, 4); ctx.lineTo(0, 1.8); ctx.lineTo(-4.2, 4);
+  ctx.closePath();
+  ctx.fillStyle = '#f4ead4';
+  ctx.fill();
+  ctx.strokeStyle = '#17132e';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.restore();
+  ctx.restore();
+
+  ctx.strokeStyle = '#c7d3fa';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = '#14112b';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(mx - 1, my - 1, size + 2, size + 2);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.font = "700 6px Silkscreen";
+  ctx.fillStyle = '#f4ead4';
+  ctx.fillText('N', cx, cy - R + 4);
+
+  // painel lateral
+  const sx = mx + size + 10;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.font = "400 5px 'Press Start 2P'";
+  ctx.fillStyle = '#ffd36a';
+  ctx.fillText('LEGENDA', sx, my + 1);
+  ctx.fillStyle = '#17132e'; ctx.fillRect(sx, my + 16, 7, 5); ctx.fillStyle = '#ffd36a'; ctx.fillRect(sx, my + 16, 7, 5);
+  ctx.font = "400 12px VT323"; ctx.fillStyle = '#f4ead4';
+  ctx.fillText('VOCÊ', sx + 12, my + 10);
+  ctx.fillStyle = '#ff9b62'; ctx.fillRect(sx + 2, my + 27, 4, 4);
+  ctx.fillText('ARQUEIRO', sx + 12, my + 22);
+  ctx.strokeStyle = '#ffb463'; ctx.lineWidth = 1; ctx.strokeRect(sx + 1, my + 37, 6, 6);
+  ctx.fillStyle = '#f4ead4'; ctx.fillText('CAMPO DE VISÃO', sx + 12, my + 34);
+
+  ctx.font = "400 5px 'Press Start 2P'"; ctx.fillStyle = '#ffd36a';
+  ctx.fillText('LOCAIS', sx, my + 58);
+  ctx.font = "400 12px VT323";
+  LANDMARKS.forEach((lm, i) => {
+    const yy = my + 70 + i * 13;
+    ctx.fillStyle = '#ffd36a';
+    ctx.fillText(`${i + 1}`, sx, yy);
+    ctx.fillStyle = '#f4ead4';
+    ctx.fillText(lm.name.toUpperCase(), sx + 12, yy);
+  });
+
+  ctx.font = "400 12px VT323";
+  ctx.fillStyle = player.crouching ? '#ffd36a' : '#87927f';
+  ctx.fillText(player.crouching ? 'FURTIVO' : 'EM PÉ', sx, my + 162);
+
+}
+
+function toggleMap() {
+  if (state.mode === 'playing' && !killCam && !player.dead && state.endTimer <= 0) {
+    state.mode = 'map';
+    if (player.charging) {
+      player.charging = false;
+      player.charge = 0;
+    }
+    // Mantém o pointer lock: assim o mouse não gira a câmera e não é preciso
+    // re-capturar o mouse (alguns navegadores aplicam um cooldown após sair).
+  } else if (state.mode === 'map') {
+    state.mode = 'playing';
+    if (document.pointerLockElement !== canvas) requestLock();
+  }
+}
+
+const HUD_ZOOM = 1.5;
+
 function drawHud() {
   const ctx = hudCtx;
   const w = hudCanvas.width, h = hudCanvas.height;
@@ -1810,15 +2165,29 @@ function drawHud() {
   ctx.clearRect(0, 0, w, h);
   if (!hudState.visible || w < 10 || h < 10) return;
   const now = performance.now();
+  if (killCam) {
+    const bar = Math.max(10, Math.round(h * 0.075));
+    ctx.fillStyle = '#020305';
+    ctx.fillRect(0, 0, w, bar);
+    ctx.fillRect(0, h - bar, w, bar);
+    return;
+  }
+  if (state.mode === 'map') {
+    drawWorldMap(ctx, w, h, now);
+    return;
+  }
+  // HUD maior: desenha em unidades lógicas 427x240 (1.5x) e deixa o PS1 ampliar.
+  ctx.save();
+  ctx.scale(HUD_ZOOM, HUD_ZOOM);
+  const vw = w / HUD_ZOOM, vh = h / HUD_ZOOM;
   drawHudTopLeft(ctx);
-  drawHudTopRight(ctx, w, now);
-  drawHudReticle(ctx, w, h);
-  if (hudState.chargeShow) drawHudCharge(ctx, w, h, now);
-  const tipBottom = drawHudTip(ctx, w, h, now);
-  drawHudToast(ctx, w, h, now, tipBottom);
-  drawHudVignette(ctx, w, h, now);
-  drawHudHitmarker(ctx, w, h, now);
-  drawHudControlsHint(ctx, w, h, now);
+  drawHudTopRight(ctx, vw, now);
+  drawHudReticle(ctx, vw, vh);
+  if (hudState.chargeShow) drawHudCharge(ctx, vw, vh, now);
+  drawHudToast(ctx, vw, vh, now, 0);
+  drawHudVignette(ctx, vw, vh, now);
+  drawHudHitmarker(ctx, vw, vh, now);
+  ctx.restore();
 }
 
 // ---- Tiros ---------------------------------------------------------------
@@ -1891,7 +2260,7 @@ function updateArrows(dt) {
         if (!e.alive) continue;
         const res = arrowHitsCharacter(prev, next, e.pos, 1.2, 0.55, 1.9, 0.38);
         if (res.hit) {
-          const dmg = res.head ? 70 : 50;
+          const dmg = res.head ? 100 : 50; // dano dobrado na cabeça
           e.takeDamage(dmg, next);
           state.hits++;
           hitmarker();
@@ -1902,7 +2271,7 @@ function updateArrows(dt) {
     } else if (!player.dead && state.endTimer <= 0) {
       const res = arrowHitsCharacter(prev, next, player.pos, 1.25, 0.6, 1.95, 0.42);
       if (res.hit) {
-        player.takeHit();
+        player.takeHit(res.head ? 2 : 1);
         hit = true;
       }
     }
@@ -1921,6 +2290,7 @@ function updateArrows(dt) {
       } else {
         spawnBurst(new THREE.Vector3(next.x, sy + 0.05, next.z), [0xa89a72, 0x7b7462], 4, { gravity: -6, speed: 1.8 });
       }
+      if (killCam && killCam.arrow === a) killCam = null;
       a.stuck = true;
       a.stuckT = 2.2;
       a.mesh.position.copy(next);
@@ -1933,6 +2303,11 @@ function updateArrows(dt) {
       removeArrow(a);
       arrows.splice(i, 1);
       continue;
+    }
+
+    if (!killCam && a.owner === 'player' && state.endTimer <= 0) {
+      const target = predictKillingHeadshot(a, next);
+      if (target) startKillCam(a, target);
     }
 
     a.life -= dt;
@@ -2077,6 +2452,7 @@ function setPs1FxScale(scale) {
 }
 
 function showOverlay(kind) {
+  killCam = null;
   overlayEl.dataset.kind = kind;
   overlayEl.classList.remove('hidden');
   hudState.visible = false;
@@ -2122,6 +2498,7 @@ function overlayMarkup(kind) {
             <p><b>Botão esquerdo</b> empurra</p>
             <p><b>Shift</b> dash · <b>Espaço</b> pula</p>
             <p><b>Esc</b> pausa · <b>R</b> reinicia · <b>M</b> som</p>
+            <p><b>Tab</b> mapa · <b>C</b> furtivo</p>
           </div>
           <div class="ui-help-col">
             <div class="ui-help-head">CONTROLE</div>
@@ -2131,6 +2508,7 @@ function overlayMarkup(kind) {
             <p><b>L2</b> empurra · <b>A</b> pula</p>
             <p><b>R1</b> dash · <b>Start</b> pausa</p>
             <p><b>A / Start</b> confirmam o menu</p>
+            <p><b>Select</b> mapa · segure <b>L3</b> furtivo</p>
           </div>
         </div>
         <div class="ui-help-warn">Prender a respiração por 2,5 s faz o arqueiro desmaiar.</div>
@@ -2138,7 +2516,6 @@ function overlayMarkup(kind) {
       <nav class="menu-list ui-help-nav" role="menu">
         ${menuItem('back', 'Voltar', true)}
       </nav>
-      <div class="ui-footer"><span>VALE DAS FLECHAS</span><span class="ui-keys"><b>ESC</b> voltar</span></div>
     </div>`;
   }
   if (kind === 'paused') {
@@ -2212,10 +2589,10 @@ function startGame() {
   player.controlLocked = false;
   updateHUD();
   requestLock();
-  showToast('Siga as trilhas de pedra e explore o vale', 2800);
 }
 
 function resetGame() {
+  killCam = null;
   player.reset();
   for (const e of enemies) e.reset();
   for (const a of arrows) removeArrow(a);
@@ -2301,7 +2678,6 @@ function updateDiscovery() {
     if (world.discovered.has(lm.id)) continue;
     if (Math.hypot(player.pos.x - lm.x, player.pos.z - lm.z) < lm.r) {
       world.discovered.add(lm.id);
-      if (lm.id !== 'clareira') showToast(`Você chegou às ${lm.name}`);
     }
   }
 }
@@ -2309,6 +2685,11 @@ function updateDiscovery() {
 // ---- Entrada -------------------------------------------------------------
 function onKeyDown(e) {
   if (e.code === 'Space') e.preventDefault();
+  if (e.code === 'Tab') {
+    e.preventDefault();
+    if (overlayEl.classList.contains('hidden') && (state.mode === 'playing' || state.mode === 'map')) toggleMap();
+    return;
+  }
   const wasDown = keys.has(e.code);
   keys.add(e.code);
   if (!overlayEl.classList.contains('hidden') && !e.repeat) {
@@ -2409,6 +2790,7 @@ function pollGamepad() {
       gamepad.lookX = 0;
       gamepad.lookY = 0;
       gamepad.jumpHeld = false;
+      gamepad.crouchHeld = false;
       gamepad.prev = {};
     }
     return;
@@ -2416,7 +2798,7 @@ function pollGamepad() {
 
   if (!gamepad.connected) {
     gamepad.connected = true;
-    showToast('Controle conectado — R2 atira, A pula, L2 empurra, R1 dash', 3600);
+    showToast('Controle conectado.', 1800);
   }
 
   const ax = gp.axes || [];
@@ -2454,6 +2836,12 @@ function pollGamepad() {
     if (!cur.rt && prev.rt) endCharge();
     if (edge('rb')) player.dash();
     if (edge('start')) pauseGame();
+    gamepad.crouchHeld = dn(10);
+    if (edge('back')) toggleMap();
+  } else if (state.mode === 'map') {
+    gamepad.jumpHeld = false;
+    gamepad.crouchHeld = false;
+    if (edge('back')) toggleMap();
   } else if (state.mode === 'menu' || state.mode === 'paused' || state.mode === 'won' || state.mode === 'lost') {
     gamepad.jumpHeld = false;
     if (edge('up')) moveOverlayFocus(-1);
@@ -2464,6 +2852,7 @@ function pollGamepad() {
     }
   } else {
     gamepad.jumpHeld = false;
+    gamepad.crouchHeld = false;
   }
 
   gamepad.prev = cur;
@@ -2478,6 +2867,10 @@ function loop(now) {
   last = now;
   const time = now / 1000;
   const dt = realDt * computeTimeScale();
+  if (killCam) {
+    killCam.left -= realDt;
+    if (killCam.left <= 0) killCam = null;
+  }
   pollGamepad();
 
   if (state.mode === 'menu') {
@@ -2648,6 +3041,8 @@ function startGameApp() {
     camYaw,
     camPitch,
     pad: gamepad.connected,
+    killCam: !!killCam,
+    crouching: !!(player && player.crouching),
   }),
   teleport: (x, z) => {
     player.pos.set(x, playerGroundHeight(x, z), z);

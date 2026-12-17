@@ -643,6 +643,7 @@ function animateGlbArcher(rig, p) {
   const draw = clamp(p.draw || 0, 0, 1);
   const shove = clamp(p.shove || 0, 0, 1);
   const sprint = clamp(p.sprint || 0, 0, 1);
+  const crouch = clamp(p.crouch || 0, 0, 1);
   const ph = p.walkPhase || 0;
 
   let key = 'Idle_Loop';
@@ -716,7 +717,7 @@ function animateGlbArcher(rig, p) {
   rig.visual.rotation.x = move * 0.02 + sprint * 0.10 + aim * 0.04 + shove * 0.2;
   rig.visual.rotation.z = Math.sin(ph) * 0.025 * move;
   rig.visual.rotation.y = Math.sin(ph) * 0.02 * move;
-  rig.visual.scale.set(1 + shove * 0.03, 1 - shove * 0.05, 1);
+  rig.visual.scale.set(1 + shove * 0.03, (1 - shove * 0.05) * (1 - 0.18 * crouch), 1);
   if (p.grounded === false) rig.visual.rotation.x = -0.05;
 }
 
