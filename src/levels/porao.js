@@ -60,9 +60,9 @@ export function createPoraoLevel() {
   const ceilingY = map.ceilingY;
   const height = ceilingY - floorY;
 
-  const stoneTex = makeStoneTexture('#3f4057', 0x0a1a04);
+  const stoneTex = makeStoneTexture('#454a78', 0x0a1a04);
   stoneTex.repeat.set(10, 10);
-  const floorMat = new THREE.MeshStandardMaterial({ color: 0x72768f, map: stoneTex, roughness: 1, metalness: 0 });
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0xa8add6, map: stoneTex, roughness: 1, metalness: 0 });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(W / 2, floorY, D / 2);
@@ -71,15 +71,15 @@ export function createPoraoLevel() {
 
   const ceiling = new THREE.Mesh(
     new THREE.PlaneGeometry(W, D),
-    new THREE.MeshStandardMaterial({ color: 0x11131e, roughness: 1, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({ color: 0x23264a, roughness: 1, side: THREE.DoubleSide }),
   );
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.set(W / 2, ceilingY, D / 2);
   group.add(ceiling);
 
-  const wallTex = makeStoneTexture('#505065', 0x0b1a04);
+  const wallTex = makeStoneTexture('#565a86', 0x0b1a04);
   wallTex.repeat.set(2, 2);
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0x77738c, map: wallTex, roughness: 1, metalness: 0 });
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xb0a8d8, map: wallTex, roughness: 1, metalness: 0 });
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
   for (const b of map.wallColliders) {
     const w = b.maxX - b.minX, d = b.maxZ - b.minZ;
@@ -92,7 +92,7 @@ export function createPoraoLevel() {
   }
 
   // Degraus visuais da escada central (o gatilho de saída fica na base).
-  const stairMat = new THREE.MeshStandardMaterial({ color: 0x6c677b, roughness: 1 });
+  const stairMat = new THREE.MeshStandardMaterial({ color: 0x7d7ca8, roughness: 1 });
   for (let i = 0; i < 7; i++) {
     const step = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.16, 0.28), stairMat);
     step.position.set(18.0, 0.08 + i * 0.18, 4.5 - i * 0.24);
@@ -101,12 +101,12 @@ export function createPoraoLevel() {
 
   // Luzes: pouca claridade fria, tocha quente a noroeste, orbe central e
   // claridade fria na escada (para o E ficar legível no escuro).
-  group.add(new THREE.HemisphereLight(0x384865, 0x050609, 0.48));
-  const torch = new THREE.PointLight(0xff9a4a, 24, 17, 2);
+  group.add(new THREE.HemisphereLight(0x7684dc, 0x24264d, 1.35));
+  const torch = new THREE.PointLight(0xff8f3d, 30, 14, 2);
   torch.position.set(6.2, 2.8, 6.0);
   group.add(torch);
   const torchGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: makeGlowTexture(), color: 0xffb26a, transparent: true, opacity: 0.75,
+    map: makeGlowTexture(), color: 0xff9a45, transparent: true, opacity: 0.75,
     depthWrite: false, blending: THREE.AdditiveBlending,
   }));
   torchGlow.position.copy(torch.position);
@@ -114,18 +114,18 @@ export function createPoraoLevel() {
   group.add(torchGlow);
 
   const center = { x: 17.25, z: 18.75 };
-  const centerLight = new THREE.PointLight(0xffd36a, 5.5, 9, 2);
+  const centerLight = new THREE.PointLight(0xff9a45, 3.5, 7, 2);
   centerLight.position.set(center.x, 1.1, center.z);
   group.add(centerLight);
   const centerGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: makeGlowTexture(), color: 0xffd36a, transparent: true, opacity: 0.8,
+    map: makeGlowTexture(), color: 0xff9a45, transparent: true, opacity: 0.65,
     depthWrite: false, blending: THREE.AdditiveBlending,
   }));
   centerGlow.position.set(center.x, 0.35, center.z);
   centerGlow.scale.set(1.6, 1.6, 1);
   group.add(centerGlow);
 
-  const stairLight = new THREE.PointLight(0x9cb3df, 7.5, 11, 2);
+  const stairLight = new THREE.PointLight(0x8fa7ff, 9, 11, 2);
   stairLight.position.set(18.0, 3.2, 4.0);
   group.add(stairLight);
 
@@ -145,8 +145,8 @@ export function createPoraoLevel() {
   const guideGeo = new THREE.BufferGeometry();
   guideGeo.setAttribute('position', new THREE.Float32BufferAttribute(guidePositions, 3));
   const guideMat = new THREE.PointsMaterial({
-    map: makeGlowTexture(), color: 0xffd36a, size: 0.34, sizeAttenuation: true,
-    transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending,
+    map: makeGlowTexture(), color: 0xff9a45, size: 0.26, sizeAttenuation: true,
+    transparent: true, opacity: 0.62, depthWrite: false, blending: THREE.AdditiveBlending,
     alphaTest: 0.02,
   });
   const guide = new THREE.Points(guideGeo, guideMat);
@@ -170,7 +170,7 @@ export function createPoraoLevel() {
   const dustGeo = new THREE.BufferGeometry();
   dustGeo.setAttribute('position', new THREE.Float32BufferAttribute(dustPositions, 3));
   const dustMat = new THREE.PointsMaterial({
-    color: 0xb9ad9c, size: 0.045, sizeAttenuation: true, transparent: true,
+    color: 0xaeb6e8, size: 0.045, sizeAttenuation: true, transparent: true,
     opacity: 0.33, depthWrite: false,
   });
   const dust = new THREE.Points(dustGeo, dustMat);
@@ -178,7 +178,7 @@ export function createPoraoLevel() {
   group.add(dust);
 
   // Pequenos escombros/pedras e ossos. Sem colisão: são decoração de piso.
-  const rockMat = new THREE.MeshStandardMaterial({ color: 0x55556c, roughness: 1, flatShading: true });
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0x666a96, roughness: 1, flatShading: true });
   const rockGeo = new THREE.DodecahedronGeometry(1, 0);
   const used = new Set();
   for (const a of map.archers) used.add(`${a.row},${a.col}`);
@@ -219,14 +219,14 @@ export function createPoraoLevel() {
   }
 
   // Grade quebrada e algumas correntes, como na referência do porão.
-  const ironMat = new THREE.MeshStandardMaterial({ color: 0x292735, roughness: 0.6, metalness: 0.5 });
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x343650, roughness: 0.6, metalness: 0.5 });
   for (let i = 0; i < 5; i++) {
     const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.1, 5), ironMat);
     bar.position.set(13.0 + i * 0.2, 0.72 + (i % 2) * 0.06, 10.0);
     bar.rotation.z = (i === 2 ? 0.18 : 0.02);
     group.add(bar);
   }
-  const chainMat = new THREE.LineBasicMaterial({ color: 0x24212c });
+  const chainMat = new THREE.LineBasicMaterial({ color: 0x30324e });
   for (const [x, z, len] of [[10.6, 12.2, 2.1], [22.4, 14.6, 2.7], [8.0, 22.8, 1.8]]) {
     if (x < 0 || x > W || z < 0 || z > D) continue;
     const geo = new THREE.BufferGeometry().setFromPoints([
@@ -256,7 +256,7 @@ export function createPoraoLevel() {
     spawn: { ...map.spawn, y: floorY, yaw: Math.PI },
     exit: { x: exitX, y: floorY, z: exitZ, radius: 1.2, kind: 'exit' },
     root: group,
-    atmosphere: { fog: { color: 0x05070d, near: 4, far: 22 } },
+    atmosphere: { fog: { color: 0x30345f, near: 4, far: 22 } },
     cameraCollision: true,
     colliders: map.colliders,
     surfaces: [],
@@ -269,9 +269,9 @@ export function createPoraoLevel() {
     onArrowHit: null,
     interact: null,
     update(dt, time) {
-      guideMat.opacity = 0.72 + Math.sin(time * 2.3) * 0.22;
-      centerGlow.material.opacity = 0.66 + Math.sin(time * 2.7) * 0.17;
-      torch.intensity = 24 * (0.84 + Math.sin(time * 5.7) * 0.09 + Math.sin(time * 9.1) * 0.06);
+      guideMat.opacity = 0.38 + Math.sin(time * 2.3) * 0.14;
+      centerGlow.material.opacity = 0.5 + Math.sin(time * 2.7) * 0.12;
+      torch.intensity = 30 * (0.84 + Math.sin(time * 5.7) * 0.09 + Math.sin(time * 9.1) * 0.06);
       torchGlow.material.opacity = 0.66 + Math.sin(time * 5.7) * 0.10;
       const pos = dustGeo.attributes.position;
       for (let i = 0; i < dustBase.length; i++) {
