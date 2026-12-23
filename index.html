@@ -15550,126 +15550,6 @@ body {
       return new _BoxGeometry(data.width, data.height, data.depth, data.widthSegments, data.heightSegments, data.depthSegments);
     }
   };
-  var CapsuleGeometry = class _CapsuleGeometry extends BufferGeometry {
-    /**
-     * Constructs a new capsule geometry.
-     *
-     * @param {number} [radius=1] - Radius of the capsule.
-     * @param {number} [height=1] - Height of the middle section.
-     * @param {number} [capSegments=4] - Number of curve segments used to build each cap.
-     * @param {number} [radialSegments=8] - Number of segmented faces around the circumference of the capsule. Must be an integer >= 3.
-     * @param {number} [heightSegments=1] - Number of rows of faces along the height of the middle section. Must be an integer >= 1.
-     */
-    constructor(radius = 1, height = 1, capSegments = 4, radialSegments = 8, heightSegments = 1) {
-      super();
-      this.type = "CapsuleGeometry";
-      this.parameters = {
-        radius,
-        height,
-        capSegments,
-        radialSegments,
-        heightSegments
-      };
-      height = Math.max(0, height);
-      capSegments = Math.max(1, Math.floor(capSegments));
-      radialSegments = Math.max(3, Math.floor(radialSegments));
-      heightSegments = Math.max(1, Math.floor(heightSegments));
-      const indices = [];
-      const vertices = [];
-      const normals = [];
-      const uvs = [];
-      const halfHeight = height / 2;
-      const capArcLength = Math.PI / 2 * radius;
-      const cylinderPartLength = height;
-      const totalArcLength = 2 * capArcLength + cylinderPartLength;
-      const numVerticalSegments = capSegments * 2 + heightSegments;
-      const verticesPerRow = radialSegments + 1;
-      const normal = new Vector3();
-      const vertex2 = new Vector3();
-      for (let iy = 0; iy <= numVerticalSegments; iy++) {
-        let currentArcLength = 0;
-        let profileY = 0;
-        let profileRadius = 0;
-        let normalYComponent = 0;
-        if (iy <= capSegments) {
-          const segmentProgress = iy / capSegments;
-          const angle = segmentProgress * Math.PI / 2;
-          profileY = -halfHeight - radius * Math.cos(angle);
-          profileRadius = radius * Math.sin(angle);
-          normalYComponent = -radius * Math.cos(angle);
-          currentArcLength = segmentProgress * capArcLength;
-        } else if (iy <= capSegments + heightSegments) {
-          const segmentProgress = (iy - capSegments) / heightSegments;
-          profileY = -halfHeight + segmentProgress * height;
-          profileRadius = radius;
-          normalYComponent = 0;
-          currentArcLength = capArcLength + segmentProgress * cylinderPartLength;
-        } else {
-          const segmentProgress = (iy - capSegments - heightSegments) / capSegments;
-          const angle = segmentProgress * Math.PI / 2;
-          profileY = halfHeight + radius * Math.sin(angle);
-          profileRadius = radius * Math.cos(angle);
-          normalYComponent = radius * Math.sin(angle);
-          currentArcLength = capArcLength + cylinderPartLength + segmentProgress * capArcLength;
-        }
-        const v = Math.max(0, Math.min(1, currentArcLength / totalArcLength));
-        let uOffset = 0;
-        if (iy === 0) {
-          uOffset = 0.5 / radialSegments;
-        } else if (iy === numVerticalSegments) {
-          uOffset = -0.5 / radialSegments;
-        }
-        for (let ix = 0; ix <= radialSegments; ix++) {
-          const u = ix / radialSegments;
-          const theta = u * Math.PI * 2;
-          const sinTheta = Math.sin(theta);
-          const cosTheta = Math.cos(theta);
-          vertex2.x = -profileRadius * cosTheta;
-          vertex2.y = profileY;
-          vertex2.z = profileRadius * sinTheta;
-          vertices.push(vertex2.x, vertex2.y, vertex2.z);
-          normal.set(
-            -profileRadius * cosTheta,
-            normalYComponent,
-            profileRadius * sinTheta
-          );
-          normal.normalize();
-          normals.push(normal.x, normal.y, normal.z);
-          uvs.push(u + uOffset, v);
-        }
-        if (iy > 0) {
-          const prevIndexRow = (iy - 1) * verticesPerRow;
-          for (let ix = 0; ix < radialSegments; ix++) {
-            const i1 = prevIndexRow + ix;
-            const i2 = prevIndexRow + ix + 1;
-            const i3 = iy * verticesPerRow + ix;
-            const i4 = iy * verticesPerRow + ix + 1;
-            indices.push(i1, i2, i3);
-            indices.push(i2, i4, i3);
-          }
-        }
-      }
-      this.setIndex(indices);
-      this.setAttribute("position", new Float32BufferAttribute(vertices, 3));
-      this.setAttribute("normal", new Float32BufferAttribute(normals, 3));
-      this.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
-    }
-    copy(source) {
-      super.copy(source);
-      this.parameters = Object.assign({}, source.parameters);
-      return this;
-    }
-    /**
-     * Factory method for creating an instance of this class from the given
-     * JSON object.
-     *
-     * @param {Object} data - A JSON object representing the serialized geometry.
-     * @return {CapsuleGeometry} A new instance.
-     */
-    static fromJSON(data) {
-      return new _CapsuleGeometry(data.radius, data.height, data.capSegments, data.radialSegments, data.heightSegments);
-    }
-  };
   var CircleGeometry = class _CircleGeometry extends BufferGeometry {
     /**
      * Constructs a new circle geometry.
@@ -27005,8 +26885,8 @@ body {
         addUniform(container, subscript === void 0 ? new SingleUniform(id, activeInfo, addr) : new PureArrayUniform(id, activeInfo, addr));
         break;
       } else {
-        const map3 = container.map;
-        let next = map3[id];
+        const map = container.map;
+        let next = map[id];
         if (next === void 0) {
           next = new StructuredUniform(id);
           addUniform(container, next);
@@ -28210,12 +28090,12 @@ body {
       return properties.has(object);
     }
     function get(object) {
-      let map3 = properties.get(object);
-      if (map3 === void 0) {
-        map3 = {};
-        properties.set(object, map3);
+      let map = properties.get(object);
+      if (map === void 0) {
+        map = {};
+        properties.set(object, map);
       }
-      return map3;
+      return map;
     }
     function remove(object) {
       properties.delete(object);
@@ -32006,11 +31886,11 @@ void main() {
   var _m = /* @__PURE__ */ new Matrix3();
   _m.set(-1, 0, 0, 0, 1, 0, 0, 0, 1);
   function WebGLMaterials(renderer2, properties) {
-    function refreshTransformUniform(map3, uniform) {
-      if (map3.matrixAutoUpdate === true) {
-        map3.updateMatrix();
+    function refreshTransformUniform(map, uniform) {
+      if (map.matrixAutoUpdate === true) {
+        map.updateMatrix();
       }
-      uniform.value.copy(map3.matrix);
+      uniform.value.copy(map.matrix);
     }
     function refreshFogUniforms(uniforms, fog) {
       fog.color.getRGB(uniforms.fogColor.value, getUnlitUniformColorSpace(renderer2));
@@ -35067,8 +34947,8 @@ void main() {
       const A = [bx - px2, 0, bz - pz2];
       const B = [bx + px2, 0, bz + pz2];
       const C = [tipX + px2 * 0.25, h, tipZ + pz2 * 0.25];
-      const D3 = [tipX - px2 * 0.25, h, tipZ - pz2 * 0.25];
-      positions.push(A, B, C, A, C, D3);
+      const D = [tipX - px2 * 0.25, h, tipZ - pz2 * 0.25];
+      positions.push(A, B, C, A, C, D);
       for (let k = 0; k < 6; k++) {
         tmp3.copy(dark).lerp(light, k < 3 ? 0 : 0.85 + (k - 3) * 0.15);
         colors.push(tmp3.r, tmp3.g, tmp3.b);
@@ -37129,6 +37009,7 @@ void main() {
   var archerTemplate = null;
   var enemyTemplate = null;
   var Z_AXIS = new Vector3(0, 0, 1);
+  var GLB_RIG_SCALE = 1.32;
   function setArcherTemplate(template) {
     archerTemplate = template;
   }
@@ -37573,6 +37454,7 @@ void main() {
     const visual = new Group();
     root.add(visual);
     const model = clone(template.scene);
+    visual.scale.setScalar(GLB_RIG_SCALE);
     visual.add(model);
     const materials = [];
     model.traverse((o) => {
@@ -37622,29 +37504,12 @@ void main() {
     const anim = { state: "", action: null };
     const handR = model.getObjectByName("hand_r");
     const handL = model.getObjectByName("hand_l");
-    const bow = new Object3D();
+    const bowMats = buildMaterials(enemy ? ENEMY_PALETTE : PLAYER_PALETTE);
+    const bow = buildBow(bowMats);
     bow.position.set(-0.45, 1.15, 0.3);
     root.add(bow);
-    const nocked = new Group();
-    const shaftMat = new MeshStandardMaterial({ color: 14206367, roughness: 0.85, flatShading: true });
-    const tipMat = new MeshStandardMaterial({ color: 13358557, roughness: 0.4, metalness: 0.3, flatShading: true });
-    const fletchMat = new MeshStandardMaterial({ color: 15656399, roughness: 0.9, flatShading: true });
-    const shaft = new Mesh(new CylinderGeometry(0.016, 0.016, 0.75, 4), shaftMat);
-    shaft.rotation.x = Math.PI / 2;
-    nocked.add(shaft);
-    const tip = new Mesh(new ConeGeometry(0.045, 0.13, 4), tipMat);
-    tip.rotation.x = Math.PI / 2;
-    tip.position.z = 0.43;
-    nocked.add(tip);
-    const fl1 = new Mesh(new BoxGeometry(0.07, 0.11, 0.012), fletchMat);
-    fl1.position.z = -0.34;
-    nocked.add(fl1);
-    const fl2 = new Mesh(new BoxGeometry(0.07, 0.11, 0.012), fletchMat);
-    fl2.position.z = -0.34;
-    fl2.rotation.z = Math.PI / 2;
-    nocked.add(fl2);
+    const nocked = bow.userData.nocked;
     nocked.visible = false;
-    root.add(nocked);
     return {
       kind: "glb",
       root,
@@ -37658,7 +37523,9 @@ void main() {
       actions,
       anim,
       handR,
-      handL
+      handL,
+      stringPoints: bow.userData.stringPoints,
+      stringGeo: bow.userData.stringGeo
     };
   }
   var GLB_AIM_DRAW_TIME = 0.7;
@@ -37775,28 +37642,35 @@ void main() {
         if (a !== rig.anim.action && a.isRunning() && a.getEffectiveWeight() < 5e-4) a.stop();
       }
     }
+    const drawAmount = aiming ? clamp2(p.charge ?? (p.holdTime || 0) / GLB_AIM_DRAW_TIME, 0, 1) : 0;
     if (rig.handR) {
       rig.handR.getWorldPosition(_aimTempVec);
       rig.root.worldToLocal(_aimTempVec);
       rig.bow.position.copy(_aimTempVec);
-      rig.bow.position.z += 0.12;
-      rig.bow.position.y += 0.04;
+      rig.bow.position.z += 0.1;
+      rig.bow.position.y += 0.02;
+      rig.bow.rotation.set(aiming ? -0.04 : 0.35, aiming ? 0 : -0.25, aiming ? 0.08 : -0.5);
+    }
+    if (rig.stringPoints) {
+      rig.stringPoints[5] = -0.16 - drawAmount * 0.34;
+      rig.stringGeo.attributes.position.needsUpdate = true;
     }
     if (rig.nocked) {
-      if (rig.handL) {
+      if (rig.handL && aiming) {
         rig.handL.getWorldPosition(_aimTempVec);
         rig.root.worldToLocal(_aimTempVec);
-        rig.nocked.position.copy(_aimTempVec);
+        rig.nocked.position.copy(_aimTempVec).lerp(rig.bow.position, 0.42);
         rig.nocked.position.y += 0.02;
-        const toBow = rig.bow.position.clone().sub(rig.nocked.position);
+        const toBow = rig.bow.position.clone().sub(_aimTempVec);
         if (toBow.lengthSq() > 1e-4) {
           toBow.normalize();
           rig.nocked.quaternion.setFromUnitVectors(Z_AXIS, toBow);
         }
+        rig.nocked.scale.setScalar(1.35);
       }
       rig.nocked.visible = rig.nockedRequested && aiming;
     }
-    rig.visual.scale.set(1, 1 - 0.18 * crouch, 1);
+    rig.visual.scale.set(GLB_RIG_SCALE, GLB_RIG_SCALE * (1 - 0.18 * crouch), GLB_RIG_SCALE);
   }
   function setNockedVisible(rig, visible) {
     if (rig.kind === "glb") {
@@ -42356,12 +42230,78 @@ void main() {
     const cz = a.z + abz * t - center.z;
     return cx * cx + cy * cy + cz * cz <= radius * radius;
   }
-  function arrowHitsCharacter(prev, next, pos, torsoY, torsoR, headY, headR) {
-    const head = new Vector3(pos.x, pos.y + headY, pos.z);
-    if (segmentHitsSphere(prev, next, head, headR)) return { hit: true, head: true };
-    const torso = new Vector3(pos.x, pos.y + torsoY, pos.z);
-    if (segmentHitsSphere(prev, next, torso, torsoR)) return { hit: true, head: false };
-    return { hit: false, head: false };
+  var CHARACTER_CAPSULES = [
+    { part: "legs", y0: 0.12, y1: 0.82, r: 0.3 },
+    { part: "torso", y0: 0.78, y1: 1.34, r: 0.34 },
+    { part: "head", y0: 1.56, y1: 1.9, r: 0.22 }
+  ];
+  function segmentSegmentDistance(p1, q1, p2, q2) {
+    const d1 = { x: q1.x - p1.x, y: q1.y - p1.y, z: q1.z - p1.z };
+    const d2 = { x: q2.x - p2.x, y: q2.y - p2.y, z: q2.z - p2.z };
+    const r = { x: p1.x - p2.x, y: p1.y - p2.y, z: p1.z - p2.z };
+    const a = d1.x * d1.x + d1.y * d1.y + d1.z * d1.z;
+    const e = d2.x * d2.x + d2.y * d2.y + d2.z * d2.z;
+    const f = d2.x * r.x + d2.y * r.y + d2.z * r.z;
+    let s, t;
+    if (a <= 1e-12 && e <= 1e-12) {
+      s = 0;
+      t = 0;
+    } else if (a <= 1e-12) {
+      s = 0;
+      t = clamp2(f / e, 0, 1);
+    } else {
+      const c = d1.x * r.x + d1.y * r.y + d1.z * r.z;
+      if (e <= 1e-12) {
+        t = 0;
+        s = clamp2(-c / a, 0, 1);
+      } else {
+        const b = d1.x * d2.x + d1.y * d2.y + d1.z * d2.z;
+        const denom = a * e - b * b;
+        s = denom > 1e-12 ? clamp2((b * f - c * e) / denom, 0, 1) : 0;
+        t = (b * s + f) / e;
+        if (t < 0) {
+          t = 0;
+          s = clamp2(-c / a, 0, 1);
+        } else if (t > 1) {
+          t = 1;
+          s = clamp2((b - c) / a, 0, 1);
+        }
+      }
+    }
+    const c1 = { x: p1.x + d1.x * s, y: p1.y + d1.y * s, z: p1.z + d1.z * s };
+    const c2 = { x: p2.x + d2.x * t, y: p2.y + d2.y * t, z: p2.z + d2.z * t };
+    const dx = c1.x - c2.x, dy = c1.y - c2.y, dz = c1.z - c2.z;
+    return { dist: Math.hypot(dx, dy, dz), s, t, point: c1 };
+  }
+  function arrowHitsCharacter(prev, next, pos, scaleY = 1) {
+    let best = null;
+    for (const cap of CHARACTER_CAPSULES) {
+      const a = { x: pos.x, y: pos.y + cap.y0 * scaleY, z: pos.z };
+      const b = { x: pos.x, y: pos.y + cap.y1 * scaleY, z: pos.z };
+      const res = segmentSegmentDistance(prev, next, a, b);
+      if (res.dist <= cap.r && (!best || res.s < best.s)) {
+        best = { hit: true, head: cap.part === "head", part: cap.part, s: res.s, point: res.point };
+      }
+    }
+    return best || { hit: false, head: false, part: null };
+  }
+  function rayCharacterCapsules(origin, dir, pos, maxDist = 70) {
+    const end = {
+      x: origin.x + dir.x * maxDist,
+      y: origin.y + dir.y * maxDist,
+      z: origin.z + dir.z * maxDist
+    };
+    let best = -1;
+    for (const cap of CHARACTER_CAPSULES) {
+      const a = { x: pos.x, y: pos.y + cap.y0, z: pos.z };
+      const b = { x: pos.x, y: pos.y + cap.y1, z: pos.z };
+      const res = segmentSegmentDistance(origin, end, a, b);
+      if (res.dist <= cap.r) {
+        const along = res.s * maxDist - Math.sqrt(Math.max(0, cap.r * cap.r - res.dist * res.dist));
+        if (along > 0 && (best < 0 || along < best)) best = along;
+      }
+    }
+    return best;
   }
   function computeAimDistance(origin, dir) {
     let best = 70;
@@ -42374,12 +42314,8 @@ void main() {
     }
     for (const e of enemies) {
       if (!e.alive) continue;
-      const p = e.pos;
-      for (const [oy, r] of [[1.2, 0.55], [1.9, 0.38]]) {
-        const c = new Vector3(p.x, p.y + oy, p.z);
-        const t = raySphere(origin, dir, c, r);
-        if (t > 0 && t < best) best = t;
-      }
+      const t = rayCharacterCapsules(origin, dir, e.pos, best);
+      if (t > 0 && t < best) best = t;
     }
     for (const t of shared.level.targets || []) {
       if (t.active === false || !t.center) continue;
@@ -42455,7 +42391,7 @@ void main() {
       if (a.owner === "player") {
         for (const e of enemies) {
           if (!e.alive) continue;
-          const res = arrowHitsCharacter(prev, hitEnd, e.pos, 1.2, 0.55, 1.9, 0.38);
+          const res = arrowHitsCharacter(prev, hitEnd, e.pos);
           if (res.hit) {
             const dmg = res.head ? 100 : 50;
             if (res.head && e.hp <= dmg) {
@@ -42472,7 +42408,7 @@ void main() {
           }
         }
       } else if (!shared.player.dead && state.endTimer <= 0) {
-        const res = arrowHitsCharacter(prev, hitEnd, shared.player.pos, 1.25, 0.6, 1.95, 0.42);
+        const res = arrowHitsCharacter(prev, hitEnd, shared.player.pos, shared.player.crouching ? 0.82 : 1);
         if (res.hit) {
           shared.player.takeHit(res.head ? 2 : 1);
           hit = true;
@@ -42915,6 +42851,7 @@ void main() {
       this.homeYaw = spawn.yaw !== void 0 ? spawn.yaw : null;
       this.aggression = 1 + Math.min(2, this.level) * 0.13;
       this.spawnKind = spawn.type || "ground";
+      this.patrolRadius = spawn.patrolRadius !== void 0 ? spawn.patrolRadius : 2.6;
       this.rig = createArcher({ enemy: true });
       shared.scene.add(this.rig.root);
       this.pos = new Vector3();
@@ -43086,7 +43023,7 @@ void main() {
         this.idleTimer -= dt;
         if (this.idleTimer <= 0) {
           const a = Math.random() * Math.PI * 2;
-          const rr = Math.random() * 2.6;
+          const rr = Math.random() * this.patrolRadius;
           this.idleTarget.set(this.home.x + Math.cos(a) * rr, 0, this.home.z + Math.sin(a) * rr);
           this.idleTimer = 2 + Math.random() * 3;
         }
@@ -43102,7 +43039,7 @@ void main() {
         }
         this.yaw = dampAngle(this.yaw, Math.atan2(tdx, tdz), 8, dt);
         if (this.anchored) {
-          this.yaw = this.homeYaw + Math.sin(time * 0.45 + this.index * 1.3) * 0.55;
+          this.yaw = (this.homeYaw ?? this.yaw) + Math.sin(time * 0.45 + this.index * 1.3) * 0.55;
         }
       } else {
         this.yaw = dampAngle(this.yaw, toPlayerYaw, 12, dt);
@@ -43169,7 +43106,9 @@ void main() {
         }
         resolveEnemy(this, prevX, prevZ);
         shared.level.bounds.clampXZ(this.pos);
-        this.pos.y = shared.level.terrainAt(this.pos.x, this.pos.z);
+        const prevY = this.pos.y;
+        const support = supportHeightAt(this.pos.x, this.pos.z, prevY + 0.55);
+        this.pos.y = support > prevY ? Math.min(support, prevY + 0.55) : support;
       }
       this.speed = speed;
       this.moveAmount = clamp2(speed / 3, 0, 1);
@@ -44110,7 +44049,10 @@ void main() {
       tDiffuse: { value: psTarget.texture },
       tHud: { value: hudTexture },
       uResolution: { value: new Vector2(1, 1) },
-      uTime: { value: 0 }
+      uTime: { value: 0 },
+      uColorLevels: { value: 24 },
+      uGrain: { value: 0.085 },
+      uVignette: { value: 0.42 }
     },
     depthTest: false,
     depthWrite: false,
@@ -44131,6 +44073,9 @@ void main() {
     uniform sampler2D tHud;
     uniform vec2 uResolution;
     uniform float uTime;
+    uniform float uColorLevels;
+    uniform float uGrain;
+    uniform float uVignette;
     varying vec2 vUv;
 
     float hash(vec2 p) {
@@ -44158,15 +44103,15 @@ void main() {
       vec2 pix = floor(vUv * uResolution);
       // visual PS1: dithering + paleta reduzida
       float b = bayer4(pix);
-      vec3 c = floor(gl_FragColor.rgb * 24.0 + b) / 24.0;
+      vec3 c = floor(gl_FragColor.rgb * uColorLevels + b) / uColorLevels;
 
       // gr\xE3o de filme animado, preso ao pixel
       float n = hash(pix + floor(uTime * 20.0) * 31.7) - 0.5;
-      c += n * 0.085;
+      c += n * uGrain;
 
       // leve vinheta
       vec2 q = vUv - 0.5;
-      c *= 1.0 - dot(q, q) * 0.42;
+      c *= 1.0 - dot(q, q) * uVignette;
 
       gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
     }
@@ -44185,6 +44130,11 @@ void main() {
     renderer.setRenderTarget(null);
     postMaterial.uniforms.uTime.value = time;
     renderer.render(postScene, postCamera);
+  }
+  function setPostFx(post = null) {
+    postMaterial.uniforms.uColorLevels.value = post?.colorLevels ?? 24;
+    postMaterial.uniforms.uGrain.value = post?.grain ?? 0.085;
+    postMaterial.uniforms.uVignette.value = post?.vignette ?? 0.42;
   }
 
   // src/ps1-fx.js
@@ -44236,6 +44186,13 @@ void main() {
     ps1FxEl.style.setProperty("--ps1-grain-dx", `${-37 * scale * 15}px`);
     ps1FxEl.style.setProperty("--ps1-grain-dy", `${-53 * scale * 15}px`);
   }
+  function setPs1FxIntensity(post = null) {
+    if (!ps1FxEl) return;
+    const grainEl = ps1FxEl.querySelector(".ps1-grain");
+    const ditherEl = ps1FxEl.querySelector(".ps1-dither");
+    if (grainEl) grainEl.style.opacity = String(post?.overlayGrain ?? 0.08);
+    if (ditherEl) ditherEl.style.opacity = String(post?.overlayDither ?? 0.05);
+  }
 
   // src/levels/level-runtime.js
   function createCircularBounds(radius) {
@@ -44254,25 +44211,6 @@ void main() {
       },
       isOutside(x, z, margin = 0) {
         return Math.hypot(x, z) > radius + margin;
-      }
-    };
-  }
-  function createRectBounds(width, depth) {
-    return {
-      contains(x, z, margin = 0) {
-        return x >= -margin && x <= width + margin && z >= -margin && z <= depth + margin;
-      },
-      clampXZ(pos, margin = 0) {
-        const x0 = -margin, x1 = width + margin;
-        const z0 = -margin, z1 = depth + margin;
-        if (x0 > x1) pos.x = width / 2;
-        else pos.x = Math.max(x0, Math.min(x1, pos.x));
-        if (z0 > z1) pos.z = depth / 2;
-        else pos.z = Math.max(z0, Math.min(z1, pos.z));
-        return pos;
-      },
-      isOutside(x, z, margin = 0) {
-        return x < -margin || x > width + margin || z < -margin || z > depth + margin;
       }
     };
   }
@@ -44341,2115 +44279,1118 @@ void main() {
 
   // src/levels/placeholders.js
   var PHASE_DEFS = [
-    { id: "porao", name: "Por\xE3o", floor: 2438469, accent: 16765802 },
-    { id: "casa", name: "Casa", floor: 3490897, accent: 16757611 },
-    { id: "floresta", name: "Floresta", floor: 2704690, accent: 10212212 }
+    { id: "cidade", name: "Cidade", floor: 2895708, accent: 16751173 }
   ];
 
-  // src/levels/grid.js
-  var VALID_CELLS = /* @__PURE__ */ new Set(["#", " ", "S", "E", "G", "K", "A"]);
-  function cellToWorld(map3, row, col) {
-    const cs = map3.cellSize;
-    return {
-      x: col * cs + cs / 2,
-      z: row * cs + cs / 2,
-      y: map3.floorY
-    };
-  }
-  function buildWallColliders(cells, width, height, cellSize, floorY, ceilingY) {
-    const visited = Array.from({ length: height }, () => new Array(width).fill(false));
-    const colliders = [];
-    for (let r = 0; r < height; r++) {
-      for (let c = 0; c < width; c++) {
-        if (cells[r][c] !== "#" || visited[r][c]) continue;
-        let c1 = c;
-        while (c1 < width && cells[r][c1] === "#" && !visited[r][c1]) c1++;
-        let r1 = r;
-        while (r1 < height) {
-          let ok = true;
-          for (let cc = c; cc < c1; cc++) {
-            if (cells[r1][cc] !== "#" || visited[r1][cc]) {
-              ok = false;
-              break;
-            }
-          }
-          if (!ok) break;
-          r1++;
-        }
-        for (let rr = r; rr < r1; rr++) {
-          for (let cc = c; cc < c1; cc++) visited[rr][cc] = true;
-        }
-        colliders.push({
-          kind: "box",
-          minX: c * cellSize,
-          maxX: c1 * cellSize,
-          minZ: r * cellSize,
-          maxZ: r1 * cellSize,
-          y0: floorY,
-          y1: ceilingY
-        });
-      }
-    }
-    return colliders;
-  }
-  function parseGrid(rows, options = {}) {
-    if (!Array.isArray(rows) || !rows.length) throw new Error("Grade vazia");
-    const cellSize = options.cellSize !== void 0 ? options.cellSize : 1.5;
-    const floorY = options.floorY !== void 0 ? options.floorY : 0;
-    const ceilingY = options.ceilingY !== void 0 ? options.ceilingY : floorY + 4;
-    const height = rows.length;
-    const width = rows[0].length;
-    if (!width) throw new Error("Grade sem colunas");
-    for (let r = 0; r < height; r++) {
-      if (typeof rows[r] !== "string" || rows[r].length !== width) {
-        throw new Error(`Linha ${r} com largura ${rows[r]?.length}; esperado ${width}`);
-      }
-      for (let c = 0; c < width; c++) {
-        if (!VALID_CELLS.has(rows[r][c])) throw new Error(`C\xE9lula inv\xE1lida "${rows[r][c]}" em (${r},${c})`);
-      }
-    }
-    const cells = rows.map((row) => row.split(""));
-    const map3 = {
-      id: options.id || "mapa",
-      name: options.name || options.id || "Mapa",
-      width,
-      height,
-      cellSize,
-      floorY,
-      ceilingY,
-      rows: rows.slice(),
-      cells,
-      spawns: [],
-      exits: [],
-      archers: [],
-      gates: [],
-      locks: [],
-      wallColliders: [],
-      colliders: []
-    };
-    let lockCount = 0;
-    let gateCount = 0;
-    for (let r = 0; r < height; r++) {
-      for (let c = 0; c < width; c++) {
-        const ch = cells[r][c];
-        if (ch === " ") continue;
-        const pos = cellToWorld(map3, r, c);
-        const item = { row: r, col: c, ...pos };
-        if (ch === "S") map3.spawns.push(item);
-        else if (ch === "E") map3.exits.push(item);
-        else if (ch === "A") map3.archers.push(item);
-        else if (ch === "G") {
-          gateCount++;
-          map3.gates.push({ ...item, id: `grade-${gateCount}`, box: {
-            kind: "box",
-            minX: c * cellSize,
-            maxX: (c + 1) * cellSize,
-            minZ: r * cellSize,
-            maxZ: (r + 1) * cellSize,
-            y0: floorY,
-            y1: ceilingY
-          } });
-        } else if (ch === "K") {
-          lockCount++;
-          map3.locks.push({
-            ...item,
-            id: lockCount === 1 ? options.lockId || "cadeado" : `${options.lockId || "cadeado"}-${lockCount}`,
-            locked: true,
-            box: {
-              kind: "box",
-              minX: c * cellSize,
-              maxX: (c + 1) * cellSize,
-              minZ: r * cellSize,
-              maxZ: (r + 1) * cellSize,
-              y0: floorY,
-              y1: ceilingY
-            }
-          });
-        }
-      }
-    }
-    map3.spawn = map3.spawns[0] || null;
-    map3.exit = map3.exits[0] || null;
-    map3.wallColliders = buildWallColliders(cells, width, height, cellSize, floorY, ceilingY);
-    map3.colliders = map3.wallColliders;
-    return map3;
-  }
-
-  // src/levels/maps.js
-  var PORAO_ROWS = [
-    "########################",
-    "########################",
-    "###########EE###########",
-    "##########   ######## ##",
-    "## A ### ##  ###### # ##",
-    "##               A  # ##",
-    "## #     #    ##    # ##",
-    "## #                # ##",
-    "##A#                  ##",
-    "#### A ###     ###### ##",
-    "###                 # ##",
-    "####                # ##",
-    "##              A     ##",
-    "##########   ##   ### ##",
-    "## #####          ### ##",
-    "## #                # ##",
-    "## # A ###    ##    # ##",
-    "## #   #A           # ##",
-    "## ##  ###   ###    # ##",
-    "## ##  ###    # A  ## ##",
-    "##                    ##",
-    "###########S ###########",
-    "########################",
-    "########################"
-  ];
-  var CASA_ROWS = [
-    "########################",
-    "########################",
-    "############E###########",
-    "##G                   ##",
-    "###                   ##",
-    "#### A            A ####",
-    "#####   #  #        ####",
-    "###G#                 ##",
-    "###                   ##",
-    "###        ##   ########",
-    "###  A            A  ###",
-    "###                  G##",
-    "##G     A            ###",
-    "###                  ###",
-    "######      ##  ########",
-    "########        #G######",
-    "#####G##    A   #   A###",
-    "####   #        #    ###",
-    "####A  ##       #  #####",
-    "#######          #######",
-    "#######          #######",
-    "###########K############",
-    "###########S############",
-    "########################"
-  ];
-  var CAMPAIGN_MAPS = {
-    porao: {
-      id: "porao",
-      name: "Por\xE3o",
-      index: 0,
-      floorY: 0,
-      ceilingY: 4.4,
-      cellSize: 1.5,
-      rows: PORAO_ROWS
-    },
-    casa: {
-      id: "casa",
-      name: "Casa",
-      index: 1,
-      floorY: 4.4,
-      ceilingY: 9.8,
-      cellSize: 1.5,
-      lockId: "porta-casa",
-      rows: CASA_ROWS
-    }
-  };
-
-  // src/levels/porao.js
-  var map = parseGrid(CAMPAIGN_MAPS.porao.rows, CAMPAIGN_MAPS.porao);
-  var W = map.width * map.cellSize;
-  var D = map.height * map.cellSize;
-  function makeStoneTexture(base, seed) {
-    const c = document.createElement("canvas");
-    c.width = c.height = 64;
-    const g = c.getContext("2d");
-    const rng = mulberry32(seed);
-    g.imageSmoothingEnabled = false;
-    g.fillStyle = base;
-    g.fillRect(0, 0, 64, 64);
-    for (let i = 0; i < 250; i++) {
-      const s = rng();
-      g.fillStyle = s < 0.5 ? "rgba(0,0,0,0.16)" : "rgba(210,200,230,0.10)";
-      g.fillRect(Math.floor(rng() * 64), Math.floor(rng() * 64), 1 + Math.floor(rng() * 4), 1 + Math.floor(rng() * 3));
-    }
-    for (let y = 0; y < 64; y += 16) {
-      g.fillStyle = "rgba(9,8,14,0.35)";
-      g.fillRect(0, y, 64, 1);
-    }
+  // src/levels/textures.js
+  function canvasTexture(c, srgb = true) {
     const tex = new CanvasTexture(c);
     tex.wrapS = tex.wrapT = RepeatWrapping;
     tex.magFilter = NearestFilter;
     tex.minFilter = NearestFilter;
-    tex.colorSpace = SRGBColorSpace;
+    if (srgb) tex.colorSpace = SRGBColorSpace;
     return tex;
   }
+  function speckle(g, rng, size, count, colors) {
+    for (let i = 0; i < count; i++) {
+      g.fillStyle = colors[Math.floor(rng() * colors.length)];
+      g.fillRect(Math.floor(rng() * size), Math.floor(rng() * size), 1 + Math.floor(rng() * 3), 1 + Math.floor(rng() * 2));
+    }
+  }
+  function makeCobbleTexture(seed) {
+    const S = 128;
+    const c = document.createElement("canvas");
+    c.width = c.height = S;
+    const g = c.getContext("2d");
+    const rng = mulberry32(seed);
+    g.imageSmoothingEnabled = false;
+    g.fillStyle = "#23264a";
+    g.fillRect(0, 0, S, S);
+    const tones = ["#4a4f82", "#565b92", "#3f4476", "#6066a0", "#4e548c", "#585080"];
+    const rows = 5, rh = S / rows;
+    for (let r = 0; r < rows; r++) {
+      let x = -Math.floor(rng() * 18);
+      while (x < S) {
+        const w = 22 + Math.floor(rng() * 16);
+        const y = r * rh + 2 + Math.floor(rng() * 3);
+        const h = rh - 5 - Math.floor(rng() * 3);
+        g.fillStyle = tones[Math.floor(rng() * tones.length)];
+        g.beginPath();
+        g.roundRect(x + 2, y, w - 4, h, 6);
+        g.fill();
+        g.fillStyle = "rgba(190,198,240,0.35)";
+        g.fillRect(x + 5, y + 1, w - 10, 2);
+        g.fillStyle = "rgba(16,18,40,0.45)";
+        g.fillRect(x + 5, y + h - 3, w - 10, 2);
+        if (rng() < 0.4) {
+          g.fillStyle = "rgba(168,178,232,0.20)";
+          g.beginPath();
+          g.ellipse(x + w / 2, y + h / 2, w / 4, h / 4, 0, 0, 7);
+          g.fill();
+        }
+        x += w;
+      }
+    }
+    speckle(g, rng, S, 500, ["rgba(12,14,34,0.35)", "rgba(200,206,246,0.16)", "rgba(120,110,190,0.20)"]);
+    return canvasTexture(c);
+  }
+  function makeWetRoughnessTexture(seed) {
+    const S = 128;
+    const c = document.createElement("canvas");
+    c.width = c.height = S;
+    const g = c.getContext("2d");
+    const rng = mulberry32(seed);
+    g.fillStyle = "#b4b4b4";
+    g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 26; i++) {
+      const x = rng() * S, y = rng() * S, r = 8 + rng() * 22;
+      const grad = g.createRadialGradient(x, y, 1, x, y, r);
+      grad.addColorStop(0, "rgba(38,38,38,0.95)");
+      grad.addColorStop(1, "rgba(38,38,38,0)");
+      g.fillStyle = grad;
+      g.beginPath();
+      g.ellipse(x, y, r, r * 0.55, rng() * 3, 0, 7);
+      g.fill();
+    }
+    return canvasTexture(c, false);
+  }
+  function makeWallTexture(seed) {
+    const S = 128;
+    const c = document.createElement("canvas");
+    c.width = c.height = S;
+    const g = c.getContext("2d");
+    const rng = mulberry32(seed);
+    g.imageSmoothingEnabled = false;
+    g.fillStyle = "#2a2d55";
+    g.fillRect(0, 0, S, S);
+    const tones = ["#555a8e", "#4c5184", "#60659c", "#525078", "#5a5f96"];
+    const rows = 4, rh = S / rows;
+    for (let r = 0; r < rows; r++) {
+      let x = r % 2 * -24;
+      while (x < S) {
+        const w = 38 + Math.floor(rng() * 22);
+        const y = r * rh;
+        g.fillStyle = tones[Math.floor(rng() * tones.length)];
+        g.fillRect(x + 2, y + 2, w - 4, rh - 4);
+        g.fillStyle = "rgba(196,202,244,0.28)";
+        g.fillRect(x + 2, y + 2, w - 4, 2);
+        g.fillStyle = "rgba(14,16,38,0.5)";
+        g.fillRect(x + 2, y + rh - 4, w - 4, 2);
+        if (rng() < 0.5) {
+          g.fillStyle = "rgba(18,20,44,0.55)";
+          let cx = x + 6 + rng() * (w - 12), cy = y + 4;
+          while (cy < y + rh - 5) {
+            g.fillRect(cx, cy, 1, 3);
+            cx += Math.floor(rng() * 3) - 1;
+            cy += 3;
+          }
+        }
+        x += w;
+      }
+    }
+    speckle(g, rng, S, 650, ["rgba(12,14,34,0.32)", "rgba(202,208,248,0.14)", "rgba(110,100,180,0.18)"]);
+    return canvasTexture(c);
+  }
+  function makeWoodTexture(seed) {
+    const S = 128;
+    const c = document.createElement("canvas");
+    c.width = c.height = S;
+    const g = c.getContext("2d");
+    const rng = mulberry32(seed);
+    g.imageSmoothingEnabled = false;
+    const tones = ["#5d4a63", "#66516b", "#54425e", "#6d5872"];
+    const planks = 4, ph = S / planks;
+    for (let i = 0; i < planks; i++) {
+      g.fillStyle = tones[i % tones.length];
+      g.fillRect(0, i * ph, S, ph);
+      for (let v = 0; v < 9; v++) {
+        g.fillStyle = rng() < 0.5 ? "rgba(30,22,40,0.4)" : "rgba(190,168,200,0.18)";
+        const y = i * ph + 3 + Math.floor(rng() * (ph - 6));
+        g.fillRect(0, y, S, 1);
+      }
+      if (rng() < 0.8) {
+        const x = 14 + rng() * (S - 28), y = i * ph + ph / 2;
+        g.fillStyle = "rgba(34,24,44,0.75)";
+        g.beginPath();
+        g.ellipse(x, y, 4, 3, 0, 0, 7);
+        g.fill();
+        g.fillStyle = "rgba(190,168,200,0.35)";
+        g.beginPath();
+        g.ellipse(x, y, 7, 5, 0, 0, 7);
+        g.stroke();
+      }
+      g.fillStyle = "rgba(16,12,28,0.8)";
+      g.fillRect(0, i * ph + ph - 2, S, 2);
+    }
+    speckle(g, rng, S, 300, ["rgba(20,14,30,0.3)", "rgba(200,180,210,0.12)"]);
+    return canvasTexture(c);
+  }
+  function makeTimberTexture(seed, plaster = "#6a6fa8", beam2 = "#2c2440") {
+    const S = 128;
+    const c = document.createElement("canvas");
+    c.width = c.height = S;
+    const g = c.getContext("2d");
+    const rng = mulberry32(seed);
+    g.imageSmoothingEnabled = false;
+    g.fillStyle = plaster;
+    g.fillRect(0, 0, S, S);
+    speckle(g, rng, S, 520, ["rgba(20,22,52,0.28)", "rgba(214,218,250,0.16)", "rgba(120,104,190,0.20)"]);
+    g.fillStyle = beam2;
+    g.fillRect(0, 0, S, 9);
+    g.fillRect(0, S - 9, S, 9);
+    g.fillRect(0, 58, S, 8);
+    g.fillRect(0, 0, 9, S);
+    g.fillRect(S - 9, 0, 9, S);
+    g.fillRect(58, 0, 8, S);
+    g.save();
+    g.translate(32, 32);
+    g.rotate(0.72);
+    g.fillRect(-34, -4, 68, 8);
+    g.restore();
+    g.save();
+    g.translate(96, 96);
+    g.rotate(-0.72);
+    g.fillRect(-34, -4, 68, 8);
+    g.restore();
+    g.fillStyle = "rgba(220,226,255,0.20)";
+    g.fillRect(0, 9, S, 2);
+    g.fillRect(9, 0, 2, S);
+    return canvasTexture(c);
+  }
+  function makeRoofTexture(seed) {
+    const S = 128;
+    const c = document.createElement("canvas");
+    c.width = c.height = S;
+    const g = c.getContext("2d");
+    const rng = mulberry32(seed);
+    g.imageSmoothingEnabled = false;
+    g.fillStyle = "#26224a";
+    g.fillRect(0, 0, S, S);
+    const tones = ["#3a3568", "#443d78", "#322d5e", "#4a427f", "#3d346e"];
+    for (let y = 0; y < S; y += 16) {
+      const off = y / 16 % 2 ? -10 : 0;
+      for (let x = off; x < S; x += 20) {
+        g.fillStyle = tones[Math.floor(rng() * tones.length)];
+        g.beginPath();
+        g.roundRect(x + 1, y + 1, 18, 15, 5);
+        g.fill();
+        g.fillStyle = "rgba(190,198,246,0.28)";
+        g.fillRect(x + 3, y + 2, 14, 2);
+        g.fillStyle = "rgba(10,10,30,0.55)";
+        g.fillRect(x + 2, y + 13, 16, 2);
+      }
+    }
+    speckle(g, rng, S, 260, ["rgba(8,8,28,0.35)", "rgba(200,208,250,0.14)"]);
+    return canvasTexture(c);
+  }
+  function makeSkyTexture(seed) {
+    const c = document.createElement("canvas");
+    c.width = 256;
+    c.height = 128;
+    const g = c.getContext("2d");
+    const rng = mulberry32(seed);
+    g.imageSmoothingEnabled = false;
+    const grad = g.createLinearGradient(0, 0, 0, 128);
+    grad.addColorStop(0, "#141638");
+    grad.addColorStop(0.55, "#2b2c5c");
+    grad.addColorStop(0.82, "#45407e");
+    grad.addColorStop(1, "#5a548f");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 256, 128);
+    for (let i = 0; i < 90; i++) {
+      g.fillStyle = rng() < 0.7 ? "rgba(220,226,255,0.75)" : "rgba(255,220,170,0.8)";
+      g.fillRect(Math.floor(rng() * 256), Math.floor(rng() * 70), 1, 1);
+    }
+    for (let i = 0; i < 26; i++) {
+      const x = rng() * 256, y = 18 + rng() * 72, w = 24 + rng() * 54;
+      g.fillStyle = "rgba(24,24,58,0.55)";
+      g.beginPath();
+      g.ellipse(x, y, w, 5 + rng() * 6, 0, 0, 7);
+      g.fill();
+      g.fillStyle = "rgba(126,122,190,0.20)";
+      g.beginPath();
+      g.ellipse(x, y - 3, w * 0.8, 3.5, 0, 0, 7);
+      g.fill();
+    }
+    const tex = canvasTexture(c);
+    tex.wrapT = ClampToEdgeWrapping;
+    return tex;
+  }
+
+  // src/levels/cidade.js
+  var SIZE = 96;
+  var HALF = SIZE / 2;
+  var FLOOR_H = 3.1;
   function makeGlowTexture() {
     const c = document.createElement("canvas");
     c.width = c.height = 64;
     const g = c.getContext("2d");
     const grad = g.createRadialGradient(32, 32, 2, 32, 32, 32);
-    grad.addColorStop(0, "rgba(255,255,230,1)");
-    grad.addColorStop(0.25, "rgba(255,226,120,0.9)");
-    grad.addColorStop(0.65, "rgba(255,180,70,0.28)");
-    grad.addColorStop(1, "rgba(255,150,40,0)");
+    grad.addColorStop(0, "rgba(255,240,210,1)");
+    grad.addColorStop(0.3, "rgba(255,190,100,0.85)");
+    grad.addColorStop(0.65, "rgba(255,150,60,0.25)");
+    grad.addColorStop(1, "rgba(255,140,50,0)");
     g.fillStyle = grad;
     g.fillRect(0, 0, 64, 64);
     const tex = new CanvasTexture(c);
     tex.colorSpace = SRGBColorSpace;
     return tex;
   }
-  function createPoraoLevel() {
+  function createCidadeLevel() {
+    const rng = mulberry32(12704478);
     const group = new Group();
-    group.name = "fase-porao";
-    const floorY = map.floorY;
-    const ceilingY = map.ceilingY;
-    const height = ceilingY - floorY;
-    const stoneTex = makeStoneTexture("#3f4057", 662020);
-    stoneTex.repeat.set(10, 10);
-    const floorMat = new MeshStandardMaterial({ color: 7501455, map: stoneTex, roughness: 1, metalness: 0 });
-    const floor = new Mesh(new PlaneGeometry(W, D), floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.set(W / 2, floorY, D / 2);
-    floor.receiveShadow = true;
-    group.add(floor);
-    const ceiling = new Mesh(
-      new PlaneGeometry(W, D),
-      new MeshStandardMaterial({ color: 1119006, roughness: 1, side: DoubleSide })
-    );
-    ceiling.rotation.x = Math.PI / 2;
-    ceiling.position.set(W / 2, ceilingY, D / 2);
-    group.add(ceiling);
-    const wallTex = makeStoneTexture("#505065", 727556);
-    wallTex.repeat.set(2, 2);
-    const wallMat = new MeshStandardMaterial({ color: 7828364, map: wallTex, roughness: 1, metalness: 0 });
+    group.name = "cidade-principal";
+    const colliders = [];
+    const surfaces = [];
+    const pointLights = [];
+    const lampGlows = [];
+    const windowLitMats = [];
+    const cobbleTex = makeCobbleTexture(49153);
+    cobbleTex.repeat.set(30, 30);
+    const wetTex = makeWetRoughnessTexture(49154);
+    wetTex.repeat.set(9, 9);
+    const stoneTex = makeWallTexture(49155);
+    stoneTex.repeat.set(2, 1);
+    const woodTex = makeWoodTexture(49156);
+    const roofTex = makeRoofTexture(49157);
+    roofTex.repeat.set(3, 2);
+    const timberTexA = makeTimberTexture(49158, "#6d72ac", "#2c2440");
+    const timberTexB = makeTimberTexture(49159, "#5d639e", "#33264a");
+    const timberTexC = makeTimberTexture(49160, "#7a76b4", "#2a2142");
+    const M = {
+      ground: new MeshStandardMaterial({
+        color: 11449564,
+        map: cobbleTex,
+        roughnessMap: wetTex,
+        roughness: 1,
+        metalness: 0.08,
+        bumpMap: cobbleTex,
+        bumpScale: 0.5
+      }),
+      plaza: new MeshStandardMaterial({ color: 9410244, map: cobbleTex, roughness: 0.55, metalness: 0.1 }),
+      stone: new MeshStandardMaterial({ color: 11841752, map: stoneTex, roughness: 0.92, bumpMap: stoneTex, bumpScale: 0.35 }),
+      stoneDark: new MeshStandardMaterial({ color: 8224690, map: stoneTex, roughness: 0.95 }),
+      timberA: new MeshStandardMaterial({ color: 12764906, map: timberTexA, roughness: 0.9 }),
+      timberB: new MeshStandardMaterial({ color: 11581154, map: timberTexB, roughness: 0.9 }),
+      timberC: new MeshStandardMaterial({ color: 13484776, map: timberTexC, roughness: 0.9 }),
+      roof: new MeshStandardMaterial({ color: 11052244, map: roofTex, roughness: 0.8, metalness: 0.05 }),
+      wood: new MeshStandardMaterial({ color: 12562116, map: woodTex, roughness: 0.88 }),
+      woodDark: new MeshStandardMaterial({ color: 7035512, map: woodTex, roughness: 0.95 }),
+      iron: new MeshStandardMaterial({ color: 3421776, roughness: 0.55, metalness: 0.55 }),
+      silhouette: new MeshBasicMaterial({ color: 2303058, fog: true }),
+      silhouette2: new MeshBasicMaterial({ color: 2960478, fog: true }),
+      windowLit: new MeshBasicMaterial({ color: 16751173 }),
+      windowDark: new MeshStandardMaterial({ color: 1908804, roughness: 0.35, metalness: 0.25 }),
+      fire: new MeshBasicMaterial({ color: 16747069 }),
+      clothA: new MeshStandardMaterial({ color: 5917326, roughness: 1, side: DoubleSide }),
+      clothB: new MeshStandardMaterial({ color: 7622766, roughness: 1, side: DoubleSide }),
+      puddle: new MeshBasicMaterial({ color: 16751173, transparent: true, opacity: 0.16, depthWrite: false }),
+      water: new MeshStandardMaterial({ color: 4016790, roughness: 0.15, metalness: 0.35 })
+    };
+    windowLitMats.push(M.windowLit);
+    const timberMats = [M.timberA, M.timberB, M.timberC];
     const unitBox = new BoxGeometry(1, 1, 1);
-    for (const b of map.wallColliders) {
-      const w = b.maxX - b.minX, d = b.maxZ - b.minZ;
-      const mesh = new Mesh(unitBox, wallMat);
-      mesh.scale.set(w, height, d);
-      mesh.position.set((b.minX + b.maxX) / 2, floorY + height / 2, (b.minZ + b.maxZ) / 2);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      group.add(mesh);
+    const unitCyl = new CylinderGeometry(0.5, 0.5, 1, 8);
+    const windowsLit = [];
+    const windowsDark = [];
+    const barrels = [];
+    const crates = [];
+    const lampPositions = [];
+    function box(mat, x, y, z, sx, sy, sz, opts = {}) {
+      const m = new Mesh(unitBox, mat);
+      m.position.set(x, y, z);
+      m.scale.set(sx, sy, sz);
+      if (opts.ry) m.rotation.y = opts.ry;
+      if (opts.rx) m.rotation.x = opts.rx;
+      if (opts.rz) m.rotation.z = opts.rz;
+      m.castShadow = opts.cast !== false;
+      m.receiveShadow = true;
+      (opts.parent || group).add(m);
+      return m;
     }
-    const stairMat = new MeshStandardMaterial({ color: 7104379, roughness: 1 });
-    for (let i = 0; i < 7; i++) {
-      const step = new Mesh(new BoxGeometry(3, 0.16, 0.28), stairMat);
-      step.position.set(18, 0.08 + i * 0.18, 4.5 - i * 0.24);
-      group.add(step);
+    function cyl(mat, x, y, z, r, h, opts = {}) {
+      const m = new Mesh(unitCyl, mat);
+      m.position.set(x, y, z);
+      m.scale.set(r * 2, h, r * 2);
+      if (opts.rx) m.rotation.x = opts.rx;
+      if (opts.rz) m.rotation.z = opts.rz;
+      m.castShadow = opts.cast !== false;
+      m.receiveShadow = true;
+      (opts.parent || group).add(m);
+      return m;
     }
-    group.add(new HemisphereLight(3688549, 329225, 0.48));
-    const torch = new PointLight(16751178, 24, 17, 2);
-    torch.position.set(6.2, 2.8, 6);
-    group.add(torch);
-    const torchGlow = new Sprite(new SpriteMaterial({
-      map: makeGlowTexture(),
-      color: 16757354,
-      transparent: true,
-      opacity: 0.75,
-      depthWrite: false,
-      blending: AdditiveBlending
-    }));
-    torchGlow.position.copy(torch.position);
-    torchGlow.scale.set(1.8, 1.8, 1);
-    group.add(torchGlow);
-    const center = { x: 17.25, z: 18.75 };
-    const centerLight = new PointLight(16765802, 5.5, 9, 2);
-    centerLight.position.set(center.x, 1.1, center.z);
-    group.add(centerLight);
-    const centerGlow = new Sprite(new SpriteMaterial({
-      map: makeGlowTexture(),
-      color: 16765802,
-      transparent: true,
-      opacity: 0.8,
-      depthWrite: false,
-      blending: AdditiveBlending
-    }));
-    centerGlow.position.set(center.x, 0.35, center.z);
-    centerGlow.scale.set(1.6, 1.6, 1);
-    group.add(centerGlow);
-    const stairLight = new PointLight(10269663, 7.5, 11, 2);
-    stairLight.position.set(18, 3.2, 4);
-    group.add(stairLight);
-    const guideCells = /* @__PURE__ */ new Set();
-    for (let r = 2; r <= 21; r++) {
-      if (map.cells[r][11] !== "#") guideCells.add(`${r},11`);
+    function collider(x, z, w, d, y0, y1, extra = {}) {
+      colliders.push({
+        kind: "box",
+        minX: x - w / 2,
+        maxX: x + w / 2,
+        minZ: z - d / 2,
+        maxZ: z + d / 2,
+        y0,
+        y1,
+        ...extra
+      });
     }
-    for (let c = 2; c <= 20; c++) {
-      if (map.cells[12][c] !== "#") guideCells.add(`12,${c}`);
+    function rectSurface(x, z, hw, hd, y) {
+      surfaces.push({ kind: "rect", x, z, hw, hd, y, rot: 0 });
     }
-    const guidePositions = [];
-    for (const key of guideCells) {
-      const [r, c] = key.split(",").map(Number);
-      guidePositions.push(c * map.cellSize + map.cellSize / 2, 0.22, r * map.cellSize + map.cellSize / 2);
+    function bridgeSurface(ax, az, yA, bx, bz, yB, halfW = 0.85) {
+      surfaces.push({ kind: "bridge", ax, az, yA, bx, bz, yB, halfW });
     }
-    const guideGeo = new BufferGeometry();
-    guideGeo.setAttribute("position", new Float32BufferAttribute(guidePositions, 3));
-    const guideMat = new PointsMaterial({
-      map: makeGlowTexture(),
-      color: 16765802,
-      size: 0.34,
-      sizeAttenuation: true,
-      transparent: true,
-      opacity: 0.95,
-      depthWrite: false,
-      blending: AdditiveBlending,
-      alphaTest: 0.02
-    });
-    const guide = new Points(guideGeo, guideMat);
-    guide.frustumCulled = false;
-    group.add(guide);
-    const rng = mulberry32(20903);
-    const dustPositions = [];
-    const dustBase = [];
-    let attempts = 0;
-    while (dustBase.length < 80 && attempts++ < 400) {
-      const r = 2 + Math.floor(rng() * 20), c = 2 + Math.floor(rng() * 20);
-      if (map.cells[r][c] === "#") continue;
-      const x = c * map.cellSize + rng() * map.cellSize;
-      const z = r * map.cellSize + rng() * map.cellSize;
-      const y = 0.25 + rng() * 3.5;
-      dustBase.push({ x, y, z, phase: rng() * Math.PI * 2, speed: 0.18 + rng() * 0.35 });
-      dustPositions.push(x, y, z);
+    function rampMesh(mat, ax, ay, az, bx, by, bz, width, thick = 0.18) {
+      const dx = bx - ax, dy = by - ay, dz = bz - az;
+      const len = Math.hypot(dx, dy, dz);
+      const m = new Mesh(unitBox, mat);
+      m.position.set((ax + bx) / 2, (ay + by) / 2 - thick / 2, (az + bz) / 2);
+      m.scale.set(width, thick, len);
+      m.rotation.y = Math.atan2(dx, dz);
+      m.rotation.x = -Math.atan2(dy, Math.hypot(dx, dz));
+      m.castShadow = true;
+      m.receiveShadow = true;
+      group.add(m);
+      return m;
     }
-    const dustGeo = new BufferGeometry();
-    dustGeo.setAttribute("position", new Float32BufferAttribute(dustPositions, 3));
-    const dustMat = new PointsMaterial({
-      color: 12168604,
-      size: 0.045,
-      sizeAttenuation: true,
-      transparent: true,
-      opacity: 0.33,
-      depthWrite: false
-    });
-    const dust = new Points(dustGeo, dustMat);
-    dust.frustumCulled = false;
-    group.add(dust);
-    const rockMat = new MeshStandardMaterial({ color: 5592428, roughness: 1, flatShading: true });
-    const rockGeo = new DodecahedronGeometry(1, 0);
-    const used = /* @__PURE__ */ new Set();
-    for (const a of map.archers) used.add(`${a.row},${a.col}`);
-    for (const e of map.exits) used.add(`${e.row},${e.col}`);
-    if (map.spawn) used.add(`${map.spawn.row},${map.spawn.col}`);
-    for (const key of guideCells) used.add(key);
-    const candidates = [];
-    for (let r = 3; r < 21; r++) {
-      for (let c = 2; c < 22; c++) {
-        if (map.cells[r][c] === " " && !used.has(`${r},${c}`)) candidates.push([r, c]);
-      }
+    function addWindow(x, y, z, ry) {
+      (rng() < 0.68 ? windowsLit : windowsDark).push({ x, y, z, ry });
     }
-    for (let i = candidates.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
-    }
-    for (let i = 0; i < 18 && i < candidates.length; i++) {
-      const [r, c] = candidates[i];
-      const x = c * map.cellSize + 0.25 + rng() * 0.95;
-      const z = r * map.cellSize + 0.25 + rng() * 0.95;
-      const s = 0.09 + rng() * 0.22;
-      const rock = new Mesh(rockGeo, rockMat);
-      rock.position.set(x, 0.04 + s * 0.35, z);
-      rock.scale.set(s * (0.8 + rng() * 0.5), s * 0.55, s * (0.8 + rng() * 0.5));
-      rock.rotation.set(rng() * 0.4, rng() * 3, rng() * 0.4);
-      group.add(rock);
-    }
-    const boneMat = new MeshStandardMaterial({ color: 14143672, roughness: 0.9, flatShading: true });
-    for (let i = 0; i < 5 && i + 18 < candidates.length; i++) {
-      const [r, c] = candidates[18 + i];
-      const x = c * map.cellSize + 0.45 + rng() * 0.6;
-      const z = r * map.cellSize + 0.45 + rng() * 0.6;
-      const bone = new Mesh(new CylinderGeometry(0.025, 0.025, 0.45, 5), boneMat);
-      bone.rotation.z = Math.PI / 2;
-      bone.rotation.y = rng() * Math.PI;
-      bone.position.set(x, 0.07, z);
-      group.add(bone);
-    }
-    const ironMat = new MeshStandardMaterial({ color: 2697013, roughness: 0.6, metalness: 0.5 });
-    for (let i = 0; i < 5; i++) {
-      const bar = new Mesh(new CylinderGeometry(0.03, 0.03, 1.1, 5), ironMat);
-      bar.position.set(13 + i * 0.2, 0.72 + i % 2 * 0.06, 10);
-      bar.rotation.z = i === 2 ? 0.18 : 0.02;
-      group.add(bar);
-    }
-    const chainMat = new LineBasicMaterial({ color: 2367788 });
-    for (const [x, z, len] of [[10.6, 12.2, 2.1], [22.4, 14.6, 2.7], [8, 22.8, 1.8]]) {
-      if (x < 0 || x > W || z < 0 || z > D) continue;
-      const geo = new BufferGeometry().setFromPoints([
-        new Vector3(x, ceilingY, z),
-        new Vector3(x + 0.08, ceilingY - len * 0.5, z + 0.04),
-        new Vector3(x, ceilingY - len, z)
-      ]);
-      group.add(new Line(geo, chainMat));
-    }
-    const exits = map.exits;
-    const exitX = exits.reduce((n, e) => n + e.x, 0) / exits.length;
-    const exitZ = exits.reduce((n, e) => n + e.z, 0) / exits.length;
-    map.archers.forEach((a, i) => {
-      enemies.push(new Archer({
-        x: a.x,
-        y: floorY,
-        z: a.z,
-        yaw: Math.atan2(center.x - a.x, center.z - a.z),
-        level: 0
-      }, i));
-    });
-    return createLevelRuntime({
-      id: "porao",
-      index: 0,
-      name: "Por\xE3o",
-      floorY,
-      ceilingY,
-      spawn: { ...map.spawn, y: floorY, yaw: Math.PI },
-      exit: { x: exitX, y: floorY, z: exitZ, radius: 1.2, kind: "exit" },
-      root: group,
-      atmosphere: { fog: { color: 329485, near: 4, far: 22 } },
-      cameraCollision: true,
-      colliders: map.colliders,
-      surfaces: [],
-      targets: [],
-      bounds: createRectBounds(W, D),
-      groundAt: () => floorY,
-      surfaceAt: () => floorY,
-      terrainAt: () => floorY,
-      waterAt: () => 0,
-      onArrowHit: null,
-      interact: null,
-      update(dt, time) {
-        guideMat.opacity = 0.72 + Math.sin(time * 2.3) * 0.22;
-        centerGlow.material.opacity = 0.66 + Math.sin(time * 2.7) * 0.17;
-        torch.intensity = 24 * (0.84 + Math.sin(time * 5.7) * 0.09 + Math.sin(time * 9.1) * 0.06);
-        torchGlow.material.opacity = 0.66 + Math.sin(time * 5.7) * 0.1;
-        const pos = dustGeo.attributes.position;
-        for (let i = 0; i < dustBase.length; i++) {
-          const d = dustBase[i];
-          pos.setY(i, d.y + Math.sin(time * d.speed + d.phase) * 0.16);
-          pos.setX(i, d.x + Math.sin(time * d.speed * 0.4 + d.phase) * 0.06);
-        }
-        pos.needsUpdate = true;
-      },
-      reset() {
-      },
-      dispose() {
-        group.removeFromParent();
-        const mats = /* @__PURE__ */ new Set();
-        const geos = /* @__PURE__ */ new Set();
-        group.traverse((o) => {
-          if (o.geometry) geos.add(o.geometry);
-          if (o.material) {
-            if (Array.isArray(o.material)) o.material.forEach((m) => mats.add(m));
-            else mats.add(o.material);
-          }
-        });
-        for (const g of geos) g.dispose();
-        for (const m of mats) {
-          if (m.map) m.map.dispose();
-          m.dispose();
-        }
-      }
-    });
-  }
-
-  // src/levels/casa.js
-  var map2 = parseGrid(CAMPAIGN_MAPS.casa.rows, CAMPAIGN_MAPS.casa);
-  var W2 = map2.width * map2.cellSize;
-  var D2 = map2.height * map2.cellSize;
-  function makeStoneTexture2(base, seed) {
-    const c = document.createElement("canvas");
-    c.width = c.height = 64;
-    const g = c.getContext("2d");
-    const rng = mulberry32(seed);
-    g.imageSmoothingEnabled = false;
-    g.fillStyle = base;
-    g.fillRect(0, 0, 64, 64);
-    for (let i = 0; i < 240; i++) {
-      g.fillStyle = rng() < 0.5 ? "rgba(0,0,0,0.14)" : "rgba(220,225,240,0.09)";
-      g.fillRect(Math.floor(rng() * 64), Math.floor(rng() * 64), 1 + Math.floor(rng() * 5), 1 + Math.floor(rng() * 3));
-    }
-    for (let y = 0; y < 64; y += 16) {
-      g.fillStyle = "rgba(9,11,20,0.28)";
-      g.fillRect(0, y, 64, 1);
-    }
-    const tex = new CanvasTexture(c);
-    tex.wrapS = tex.wrapT = RepeatWrapping;
-    tex.magFilter = NearestFilter;
-    tex.minFilter = NearestFilter;
-    tex.colorSpace = SRGBColorSpace;
-    return tex;
-  }
-  function makeGlowTexture2() {
-    const c = document.createElement("canvas");
-    c.width = c.height = 64;
-    const g = c.getContext("2d");
-    const grad = g.createRadialGradient(32, 32, 2, 32, 32, 32);
-    grad.addColorStop(0, "rgba(255,255,238,1)");
-    grad.addColorStop(0.25, "rgba(255,231,157,0.92)");
-    grad.addColorStop(0.65, "rgba(255,183,93,0.3)");
-    grad.addColorStop(1, "rgba(255,150,60,0)");
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 64, 64);
-    const tex = new CanvasTexture(c);
-    tex.colorSpace = SRGBColorSpace;
-    return tex;
-  }
-  function makeBowl(color) {
-    const g = new Group();
-    const mat = new MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.05, side: DoubleSide });
-    const outside = new Mesh(new CylinderGeometry(0.43, 0.28, 0.17, 14, 1, true), mat);
-    outside.position.y = 0.085;
-    g.add(outside);
-    const bottom = new Mesh(new CylinderGeometry(0.28, 0.26, 0.035, 14), mat);
-    bottom.position.y = 0.018;
-    g.add(bottom);
-    return g;
-  }
-  function makeBed(color) {
-    const g = new Group();
-    const baseMat = new MeshStandardMaterial({ color: 3878965, roughness: 1 });
-    const cushionMat = new MeshStandardMaterial({ color, roughness: 0.9 });
-    const base = new Mesh(new CylinderGeometry(0.62, 0.58, 0.1, 16), baseMat);
-    base.position.y = 0.05;
-    g.add(base);
-    const cushion = new Mesh(new CylinderGeometry(0.48, 0.48, 0.12, 16), cushionMat);
-    cushion.position.y = 0.14;
-    g.add(cushion);
-    const rim = new Mesh(new TorusGeometry(0.54, 0.045, 6, 20), cushionMat);
-    rim.rotation.x = Math.PI / 2;
-    rim.position.y = 0.13;
-    g.add(rim);
-    return g;
-  }
-  function makeBone() {
-    const g = new Group();
-    const mat = new MeshStandardMaterial({ color: 14209208, roughness: 0.9, flatShading: true });
-    const bone = new Mesh(new CapsuleGeometry(0.035, 0.42, 3, 6), mat);
-    bone.rotation.z = Math.PI / 2;
-    bone.position.y = 0.07;
-    g.add(bone);
-    for (const x of [-0.26, 0.26]) {
-      const knob = new Mesh(new SphereGeometry(0.07, 6, 5), mat);
-      knob.position.set(x, 0.07, 0);
-      g.add(knob);
-    }
-    return g;
-  }
-  function makeCrate() {
-    const g = new Group();
-    const mat = new MeshStandardMaterial({ color: 5849651, roughness: 1 });
-    const body = new Mesh(new BoxGeometry(0.8, 0.55, 0.8), mat);
-    body.position.y = 0.275;
-    g.add(body);
-    const bandMat = new MeshStandardMaterial({ color: 3220767, roughness: 1 });
-    for (const y of [0.1, 0.45]) {
-      const band = new Mesh(new BoxGeometry(0.83, 0.035, 0.83), bandMat);
-      band.position.y = y;
-      g.add(band);
-    }
-    return g;
-  }
-  function makeTable() {
-    const g = new Group();
-    const wood = new MeshStandardMaterial({ color: 6112568, roughness: 1 });
-    const top = new Mesh(new BoxGeometry(1.5, 0.1, 0.8), wood);
-    top.position.y = 0.72;
-    g.add(top);
-    for (const x of [-0.63, 0.63]) for (const z of [-0.29, 0.29]) {
-      const leg = new Mesh(new BoxGeometry(0.1, 0.67, 0.1), wood);
-      leg.position.set(x, 0.335, z);
-      g.add(leg);
-    }
-    return g;
-  }
-  function createCasaLevel() {
-    const group = new Group();
-    group.name = "fase-casa";
-    const floorY = map2.floorY;
-    const ceilingY = map2.ceilingY;
-    const height = ceilingY - floorY;
-    const rng = mulberry32(212181264);
-    const floorTex = makeStoneTexture2("#5f6579", 13261313);
-    floorTex.repeat.set(10, 10);
-    const floor = new Mesh(
-      new PlaneGeometry(W2, D2),
-      new MeshStandardMaterial({ color: 9607597, map: floorTex, roughness: 1, metalness: 0 })
-    );
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.set(W2 / 2, floorY, D2 / 2);
-    group.add(floor);
-    const ceiling = new Mesh(
-      new PlaneGeometry(W2, D2),
-      new MeshStandardMaterial({ color: 1382694, roughness: 1, side: DoubleSide })
-    );
-    ceiling.rotation.x = Math.PI / 2;
-    ceiling.position.set(W2 / 2, ceilingY, D2 / 2);
-    group.add(ceiling);
-    const wallTex = makeStoneTexture2("#5e6278", 13261314);
-    wallTex.repeat.set(2, 2);
-    const wallMat = new MeshStandardMaterial({ color: 8751521, map: wallTex, roughness: 1, metalness: 0 });
-    const unitBox = new BoxGeometry(1, 1, 1);
-    for (const b of map2.wallColliders) {
-      const mesh = new Mesh(unitBox, wallMat);
-      mesh.scale.set(b.maxX - b.minX, height, b.maxZ - b.minZ);
-      mesh.position.set((b.minX + b.maxX) / 2, floorY + height / 2, (b.minZ + b.maxZ) / 2);
-      group.add(mesh);
-    }
-    group.add(new HemisphereLight(5400195, 592658, 0.58));
-    const hallLight = new PointLight(10467806, 12, 26, 2);
-    hallLight.position.set(18, floorY + 3.7, 17.5);
-    group.add(hallLight);
-    const innerLight = new PointLight(8164285, 6, 15, 2);
-    innerLight.position.set(10, floorY + 3.1, 12);
-    group.add(innerLight);
-    const lampGlowTex = makeGlowTexture2();
-    const lampA = new PointLight(16757598, 14, 10, 2);
-    lampA.position.set(15.5, floorY + 2.7, 33.3);
-    group.add(lampA);
-    const lampB = new PointLight(16757598, 14, 10, 2);
-    lampB.position.set(18.9, floorY + 2.7, 33.3);
-    group.add(lampB);
-    for (const x of [15.5, 18.9]) {
-      const lamp = new Mesh(new SphereGeometry(0.13, 8, 6), new MeshBasicMaterial({ color: 16765066 }));
-      lamp.position.set(x, floorY + 2.7, 33.42);
-      group.add(lamp);
+    function addLamp(x, z, withLight = false) {
+      lampPositions.push({ x, z });
       const glow = new Sprite(new SpriteMaterial({
-        map: lampGlowTex,
-        color: 16757598,
+        map: makeGlowTexture(),
+        color: 16752720,
         transparent: true,
-        opacity: 0.7,
+        opacity: 0.75,
         depthWrite: false,
         blending: AdditiveBlending
       }));
-      glow.position.set(x, floorY + 2.7, 33.42);
-      glow.scale.set(1.4, 1.4, 1);
+      glow.position.set(x, 3.35, z);
+      glow.scale.set(2.6, 2.6, 1);
       group.add(glow);
-    }
-    const ironMat = new MeshStandardMaterial({ color: 3420993, roughness: 0.45, metalness: 0.55 });
-    const gateColliders = [];
-    const barGeo = new CylinderGeometry(0.035, 0.035, 2.55, 5);
-    for (const gate of map2.gates) {
-      gateColliders.push({ ...gate.box, blocksProjectiles: false, gateId: gate.id });
-      for (let i = 0; i < 6; i++) {
-        const bar = new Mesh(barGeo, ironMat);
-        bar.position.set(gate.x - 0.62 + i * 0.248, floorY + 1.35, gate.z);
-        group.add(bar);
-      }
-      for (const y of [floorY + 0.28, floorY + 2.35]) {
-        const rail = new Mesh(new BoxGeometry(1.36, 0.06, 0.06), ironMat);
-        rail.position.set(gate.x, y, gate.z);
-        group.add(rail);
+      lampGlows.push(glow);
+      collider(x, z, 0.24, 0.24, 0, 3.4);
+      const refl = new Mesh(new PlaneGeometry(0.9, 3.2), M.puddle);
+      refl.rotation.x = -Math.PI / 2;
+      refl.rotation.z = rng() * Math.PI;
+      refl.position.set(x + (rng() - 0.5), 0.025, z + (rng() - 0.5));
+      group.add(refl);
+      if (withLight) {
+        const l = new PointLight(16748349, 26, 17, 2);
+        l.position.set(x, 3.4, z);
+        group.add(l);
+        pointLights.push(l);
       }
     }
-    const lockDef = { ...map2.locks[0] };
-    const doorW = lockDef.box.maxX - lockDef.box.minX - 0.14;
-    const hingeX = lockDef.box.minX + 0.07;
-    const hingeZ = lockDef.box.maxZ - 0.15;
-    const doorPivot = new Group();
-    doorPivot.position.set(hingeX, floorY, hingeZ);
-    group.add(doorPivot);
-    const doorMat = new MeshStandardMaterial({ color: 4864304, roughness: 0.95 });
-    const door = new Mesh(new BoxGeometry(doorW, 2.85, 0.14), doorMat);
-    door.position.set(doorW / 2, 1.425, 0);
-    doorPivot.add(door);
-    for (const x of [0.24, 0.68, 1.12]) {
-      const plank = new Mesh(new BoxGeometry(0.055, 2.7, 0.02), new MeshStandardMaterial({ color: 2892061, roughness: 1 }));
-      plank.position.set(x, 1.425, 0.075);
-      doorPivot.add(plank);
+    const sky = new Mesh(
+      new SphereGeometry(230, 24, 14),
+      new MeshBasicMaterial({ map: makeSkyTexture(49161), side: BackSide, fog: false, depthWrite: false })
+    );
+    group.add(sky);
+    const moon = new Sprite(new SpriteMaterial({
+      map: makeGlowTexture(),
+      color: 14673663,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      fog: false
+    }));
+    moon.position.set(-70, 78, -150);
+    moon.scale.set(26, 26, 1);
+    group.add(moon);
+    for (let i = 0; i < 34; i++) {
+      const a = i / 34 * Math.PI * 2 + rng() * 0.12;
+      const r = 74 + rng() * 26;
+      const x = Math.cos(a) * r, z = Math.sin(a) * r;
+      const h = 12 + rng() * 22;
+      box(i % 2 ? M.silhouette : M.silhouette2, x, h / 2 - 1, z, 9 + rng() * 9, h, 9 + rng() * 9, { cast: false });
+      const roof = new Mesh(new ConeGeometry(7 + rng() * 4, 6 + rng() * 7, 4), M.silhouette);
+      roof.position.set(x, h + 2.4, z);
+      roof.rotation.y = Math.PI / 4;
+      group.add(roof);
     }
-    const plateMat = new MeshBasicMaterial({ color: 15328472, side: DoubleSide });
-    const lockPlate = new Mesh(new CircleGeometry(0.19, 16), plateMat);
-    lockPlate.position.set(doorW / 2, 1.45, 0.078);
-    doorPivot.add(lockPlate);
-    const lockRing = new Mesh(new TorusGeometry(0.225, 0.028, 6, 20), plateMat);
-    lockRing.position.set(doorW / 2, 1.45, 0.082);
-    doorPivot.add(lockRing);
-    const lockBody = new Mesh(new BoxGeometry(0.16, 0.12, 0.035), new MeshBasicMaterial({ color: 15909197 }));
-    lockBody.position.set(doorW / 2, 1.17, 0.082);
-    doorPivot.add(lockBody);
-    const targetCenter = new Vector3(hingeX + doorW / 2, floorY + 1.45, hingeZ + 0.082);
-    const lockTarget = {
-      // A esfera é mais folgada que a placa visual: com o jogador encostado na
-      // porta o arco fica dentro da caixa do cadeado; ainda assim precisa abrir.
-      id: "porta-casa",
-      kind: "lock",
-      center: targetCenter,
-      radius: 0.9,
-      active: true,
-      hits: 0
-    };
-    const lockBox = { ...lockDef.box, kind: "box", lockId: "porta-casa" };
-    let level = null;
-    let doorOpen = false;
-    let doorAngle = 0;
-    const onArrowHit = (target, arrow) => {
-      if (!target || target.id !== "porta-casa" || target.active === false) return false;
-      target.active = false;
-      target.hits++;
-      lockDef.locked = false;
-      state.campaign.unlocked["porta-casa"] = true;
-      doorOpen = true;
-      if (level) {
-        const at = level.colliders.indexOf(lockBox);
-        if (at >= 0) level.colliders.splice(at, 1);
+    group.add(new HemisphereLight(7175380, 2303053, 1.05));
+    const moonLight = new DirectionalLight(9676799, 1.15);
+    moonLight.position.set(-42, 62, -34);
+    moonLight.castShadow = true;
+    moonLight.shadow.mapSize.set(2048, 2048);
+    moonLight.shadow.camera.left = -58;
+    moonLight.shadow.camera.right = 58;
+    moonLight.shadow.camera.top = 58;
+    moonLight.shadow.camera.bottom = -58;
+    moonLight.shadow.camera.near = 5;
+    moonLight.shadow.camera.far = 170;
+    moonLight.shadow.bias = -5e-4;
+    moonLight.shadow.normalBias = 0.03;
+    group.add(moonLight);
+    group.add(moonLight.target);
+    const ground = new Mesh(new PlaneGeometry(SIZE, SIZE), M.ground);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    group.add(ground);
+    const plaza = new Mesh(new CircleGeometry(13.5, 28), M.plaza);
+    plaza.rotation.x = -Math.PI / 2;
+    plaza.position.y = 0.02;
+    plaza.receiveShadow = true;
+    group.add(plaza);
+    for (const [x, z, w, d] of [
+      [0, -HALF + 0.6, SIZE, 1.2],
+      [0, HALF - 0.6, SIZE, 1.2],
+      [-HALF + 0.6, 0, 1.2, SIZE],
+      [HALF - 0.6, 0, 1.2, SIZE]
+    ]) {
+      box(M.stoneDark, x, 2.1, z, w, 4.2, d);
+      collider(x, z, w, d, 0, 4.2);
+    }
+    cyl(M.stone, 0, 0.45, 0, 2.5, 0.9);
+    const fountainWater = new Mesh(new CircleGeometry(2.15, 20), M.water);
+    fountainWater.rotation.x = -Math.PI / 2;
+    fountainWater.position.y = 0.92;
+    group.add(fountainWater);
+    cyl(M.stoneDark, 0, 1.5, 0, 0.32, 2.2);
+    cyl(M.stone, 0, 2.45, 0, 0.95, 0.28);
+    colliders.push({ x: 0, z: 0, r: 2.6, y0: 0, y1: 1.1 });
+    const specs = [];
+    let specIndex = 0;
+    function addSpec(x, z, w, d, doorSide, opts = {}) {
+      const floors = opts.floors || 2 + (specIndex * 7 + 3) % 2;
+      specs.push({
+        key: opts.key || `b${specIndex}`,
+        x,
+        z,
+        w,
+        d,
+        doorSide,
+        floors,
+        h: floors * FLOOR_H,
+        enterable: !!opts.enterable,
+        roofAccess: !!opts.roofAccess,
+        style: specIndex % 3,
+        lean: (rng() - 0.5) * 0.022
+      });
+      specIndex++;
+    }
+    for (const sx of [-1, 1]) for (const z of [-38, -24, 24, 38]) {
+      addSpec(sx * 9.5, z, 7, 10, sx < 0 ? "E" : "W", {
+        enterable: sx < 0 && z === -24 || sx > 0 && z === 24 || sx < 0 && z === 38 || sx > 0 && z === -38,
+        roofAccess: sx < 0 && z === -38 || sx > 0 && z === 38,
+        floors: Math.abs(z) === 24 ? 3 : void 0
+      });
+    }
+    for (const sz of [-1, 1]) for (const x of [-38, -24, 24, 38]) {
+      addSpec(x, sz * 9.5, 10, 7, sz < 0 ? "S" : "N", {
+        enterable: sz < 0 && x === -24 || sz > 0 && x === 24,
+        roofAccess: sz > 0 && x === -38 || sz < 0 && x === 38,
+        floors: Math.abs(x) === 24 ? 3 : void 0
+      });
+    }
+    for (const x of [-39, -19, 19, 39]) for (const z of [-39, -19, 19, 39]) {
+      addSpec(x, z, 11, 11, x < 0 ? "E" : "W", {
+        enterable: x === -19 && z === -19 || x === 19 && z === 19,
+        roofAccess: x === -39 && z === -19 || x === 19 && z === -39,
+        floors: Math.abs(x) === 19 && Math.abs(z) === 19 ? 3 : void 0
+      });
+    }
+    const byPos = new Map(specs.map((s) => [`${s.x},${s.z}`, s]));
+    function facadeWindows(s) {
+      for (let f = 0; f < s.floors; f++) {
+        const y = f * FLOOR_H + 1.85;
+        const nx = Math.max(2, Math.floor(s.w / 2.6));
+        const nz = Math.max(2, Math.floor(s.d / 2.6));
+        for (let i = 0; i < nx; i++) {
+          const wx = s.x - s.w / 2 + (i + 0.5) * (s.w / nx);
+          if (!(f === 0 && (s.doorSide === "N" || s.doorSide === "S") && Math.abs(wx - s.x) < 1.1)) {
+            addWindow(wx, y, s.z - s.d / 2 - 0.04, Math.PI);
+            addWindow(wx, y, s.z + s.d / 2 + 0.04, 0);
+          }
+        }
+        for (let i = 0; i < nz; i++) {
+          const wz = s.z - s.d / 2 + (i + 0.5) * (s.d / nz);
+          if (!(f === 0 && (s.doorSide === "E" || s.doorSide === "W") && Math.abs(wz - s.z) < 1.1)) {
+            addWindow(s.x - s.w / 2 - 0.04, y, wz, -Math.PI / 2);
+            addWindow(s.x + s.w / 2 + 0.04, y, wz, Math.PI / 2);
+          }
+        }
       }
-      if (shared.audio && typeof shared.audio.hit === "function") shared.audio.hit(0.9);
-      return true;
-    };
-    const used = /* @__PURE__ */ new Set();
-    for (const a of map2.archers) used.add(`${a.row},${a.col}`);
-    for (const e of map2.exits) used.add(`${e.row},${e.col}`);
-    for (const g of map2.gates) used.add(`${g.row},${g.col}`);
-    for (const k of map2.locks) used.add(`${k.row},${k.col}`);
-    if (map2.spawn) used.add(`${map2.spawn.row},${map2.spawn.col}`);
-    const candidates = [];
-    for (let r = 3; r < 21; r++) {
-      for (let c = 2; c < 22; c++) {
-        if (map2.cells[r][c] !== " " || used.has(`${r},${c}`)) continue;
-        const wallNear = [map2.cells[r + 1]?.[c], map2.cells[r - 1]?.[c], map2.cells[r]?.[c + 1], map2.cells[r]?.[c - 1]].some((ch) => ch === "#");
-        if (wallNear && c !== 11) candidates.push([r, c]);
+    }
+    function wallWithGap(mat, cx, cz, len, y0, y1, horizontal, gapW = 0, gapH = 2.35) {
+      const t = 0.38;
+      const h = y1 - y0;
+      const seg = (center, segLen, sy0, sy1) => {
+        if (segLen <= 0.02 || sy1 - sy0 <= 0.02) return;
+        if (horizontal) {
+          box(mat, center, (sy0 + sy1) / 2, cz, segLen, sy1 - sy0, t);
+          collider(center, cz, segLen, t, sy0, sy1);
+        } else {
+          box(mat, cx, (sy0 + sy1) / 2, center, t, sy1 - sy0, segLen);
+          collider(cx, center, t, segLen, sy0, sy1);
+        }
+      };
+      const c = horizontal ? cx : cz;
+      if (gapW > 0) {
+        const side = (len - gapW) / 2;
+        seg(c - gapW / 2 - side / 2, side, y0, y1);
+        seg(c + gapW / 2 + side / 2, side, y0, y1);
+        seg(c, gapW, y0 + gapH, y1);
+      } else {
+        seg(c, len, y0, y1);
+      }
+      void h;
+    }
+    function interior(s) {
+      const { x, z, w, d } = s;
+      const floor = new Mesh(new PlaneGeometry(w - 0.5, d - 0.5), M.wood);
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.set(x, 0.04, z);
+      floor.receiveShadow = true;
+      group.add(floor);
+      box(s.style % 2 ? M.clothA : M.clothB, x, 0.07, z, w * 0.45, 0.04, d * 0.4, { cast: false });
+      box(M.woodDark, x - w * 0.18, 0.78, z, 2.2, 0.12, 1.1);
+      for (const [lx, lz] of [[-1, -0.45], [1, -0.45], [-1, 0.45], [1, 0.45]]) {
+        box(M.woodDark, x - w * 0.18 + lx, 0.38, z + lz, 0.14, 0.76, 0.14);
+      }
+      box(M.wood, x - w * 0.18, 0.45, z - 0.95, 2, 0.1, 0.35);
+      box(M.wood, x - w * 0.18, 0.45, z + 0.95, 2, 0.1, 0.35);
+      collider(x - w * 0.18, z, 2.3, 1.2, 0, 0.95);
+      const fx = x + w / 2 - 0.75;
+      box(M.stoneDark, fx, 1.1, z - d * 0.22, 0.9, 2.2, 1.7);
+      box(M.fire, fx - 0.48, 0.55, z - d * 0.22, 0.08, 0.8, 0.95, { cast: false });
+      collider(fx, z - d * 0.22, 0.95, 1.75, 0, 2.2);
+      box(M.woodDark, x - w / 2 + 0.55, 1.5, z + d * 0.25, 0.5, 2.4, 2.6);
+      collider(x - w / 2 + 0.55, z + d * 0.25, 0.55, 2.65, 0, 2.4);
+      for (let i = 0; i < 4; i++) barrels.push({ x: x + w / 2 - 1 - i % 2 * 0.85, z: z + d / 2 - 1 - Math.floor(i / 2) * 0.85, y: 0.45 });
+      for (let i = 0; i < 3; i++) crates.push({ x: x - w / 2 + 1 + i * 0.85, z: z - d / 2 + 0.95, y: 0.4, ry: rng() * 0.7 });
+      colliders.push({ x: x + w / 2 - 1.4, z: z + d / 2 - 1.4, r: 0.95, y0: 0, y1: 1 });
+      if (s.floors > 1) {
+        const sx = x - w / 2 + 1.05;
+        const z0 = z + d / 2 - 1.4, z1 = z - d / 2 + 1.4;
+        rampMesh(M.wood, sx, 0.12, z0, sx, FLOOR_H, z1, 1.35, 0.16);
+        bridgeSurface(sx, z0, 0.12, sx, z1, FLOOR_H, 0.72);
+        for (let i = 0; i < 9; i++) {
+          const t = i / 8;
+          box(M.woodDark, sx, 0.2 + t * (FLOOR_H - 0.25), z0 + (z1 - z0) * t, 1.35, 0.09, 0.5);
+        }
+        const slabX = x + 0.85;
+        box(M.wood, slabX, FLOOR_H - 0.09, z, w - 2.1, 0.18, d - 0.4);
+        rectSurface(slabX, z, (w - 2.1) / 2, (d - 0.4) / 2, FLOOR_H);
+        box(M.wood, sx, FLOOR_H - 0.09, z1 - 0.4, 1.7, 0.18, 1.6);
+        rectSurface(sx, z1 - 0.4, 0.85, 0.8, FLOOR_H);
+        box(M.woodDark, x + w * 0.22, FLOOR_H + 0.28, z - d * 0.24, 2.1, 0.4, 1.15);
+        box(M.clothB, x + w * 0.22, FLOOR_H + 0.52, z - d * 0.24, 1.95, 0.14, 1, { cast: false });
+        crates.push({ x: x + w * 0.3, z: z + d * 0.3, y: FLOOR_H + 0.4, ry: 0.4 });
+        const dir = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[s.doorSide];
+        const bx = x + dir[0] * (w / 2 + 0.85);
+        const bz = z + dir[1] * (d / 2 + 0.85);
+        const bw = dir[0] ? 1.7 : 3.6, bd = dir[1] ? 1.7 : 3.6;
+        box(M.wood, bx, FLOOR_H - 0.09, bz, bw, 0.18, bd);
+        rectSurface(bx, bz, bw / 2, bd / 2, FLOOR_H);
+        box(
+          M.woodDark,
+          bx + dir[0] * (bw / 2 - 0.06),
+          FLOOR_H + 0.5,
+          bz + dir[1] * (bd / 2 - 0.06),
+          dir[0] ? 0.12 : bw,
+          0.1,
+          dir[1] ? 0.12 : bd
+        );
+        for (const sgn of [-1, 1]) {
+          cyl(
+            M.woodDark,
+            bx + (dir[1] ? sgn * (bw / 2 - 0.15) : dir[0] * (bw / 2 - 0.15)),
+            FLOOR_H / 2,
+            bz + (dir[0] ? sgn * (bd / 2 - 0.15) : dir[1] * (bd / 2 - 0.15)),
+            0.09,
+            FLOOR_H
+          );
+        }
+        s.balcony = { x: bx, y: FLOOR_H, z: bz };
       }
     }
-    for (let i = candidates.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+    function building(s) {
+      const timber = timberMats[s.style];
+      const lean = s.lean;
+      if (!s.enterable) {
+        box(M.stone, s.x, FLOOR_H / 2, s.z, s.w, FLOOR_H, s.d, { rz: lean });
+        if (s.floors > 1) {
+          box(
+            timber,
+            s.x + lean * 6,
+            FLOOR_H + (s.h - FLOOR_H) / 2,
+            s.z,
+            s.w + 0.35,
+            s.h - FLOOR_H,
+            s.d + 0.35,
+            { rz: lean * 1.4 }
+          );
+        }
+        collider(s.x, s.z, s.w, s.d, 0, s.h - 0.02);
+      } else {
+        for (let f = 0; f < s.floors; f++) {
+          const y0 = f * FLOOR_H, y1 = y0 + FLOOR_H;
+          const mat = f === 0 ? M.stone : timber;
+          const gap = (side) => s.doorSide === side && f <= 1 ? 1.5 : 0;
+          wallWithGap(mat, s.x, s.z - s.d / 2, s.w, y0, y1, true, gap("N"));
+          wallWithGap(mat, s.x, s.z + s.d / 2, s.w, y0, y1, true, gap("S"));
+          wallWithGap(mat, s.x - s.w / 2, s.z, s.d, y0, y1, false, gap("W"));
+          wallWithGap(mat, s.x + s.w / 2, s.z, s.d, y0, y1, false, gap("E"));
+        }
+        const dir = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[s.doorSide];
+        const dx = s.x + dir[0] * (s.w / 2 + 0.1);
+        const dz = s.z + dir[1] * (s.d / 2 + 0.1);
+        box(
+          M.woodDark,
+          dx + (dir[1] ? 0.85 : 0),
+          1.18,
+          dz + (dir[0] ? 0.85 : 0),
+          dir[0] ? 0.1 : 1.35,
+          2.35,
+          dir[1] ? 0.1 : 1.35,
+          { ry: dir[0] ? 0.7 : -0.7 }
+        );
+        box(
+          M.wood,
+          dx + (dir[1] ? 1.7 : dir[0] * 0.55),
+          2.85,
+          dz + (dir[0] ? 1.7 : dir[1] * 0.55),
+          dir[0] ? 0.08 : 1.15,
+          0.8,
+          dir[1] ? 0.08 : 1.15
+        );
+        interior(s);
+      }
+      rectSurface(s.x, s.z, s.w / 2 - 0.25, s.d / 2 - 0.25, s.h + 0.02);
+      box(M.roof, s.x, s.h + 0.03, s.z, s.w + 0.5, 0.16, s.d + 0.5);
+      const skirt = 1.5;
+      box(M.roof, s.x, s.h + 0.55, s.z - s.d / 2 + 0.35, s.w + 0.9, 0.16, skirt, { rx: 0.62 });
+      box(M.roof, s.x, s.h + 0.55, s.z + s.d / 2 - 0.35, s.w + 0.9, 0.16, skirt, { rx: -0.62 });
+      box(M.roof, s.x - s.w / 2 + 0.35, s.h + 0.55, s.z, skirt, 0.16, s.d + 0.9, { rz: -0.62 });
+      box(M.roof, s.x + s.w / 2 - 0.35, s.h + 0.55, s.z, skirt, 0.16, s.d + 0.9, { rz: 0.62 });
+      box(M.roof, s.x, s.h + 1.05, s.z, s.w * 0.42, 0.18, 1.7, { rx: 0.5 });
+      box(M.roof, s.x, s.h + 1.05, s.z, s.w * 0.42, 0.18, 1.7, { rx: -0.5 });
+      box(M.stoneDark, s.x + s.w * 0.3, s.h + 0.85, s.z - s.d * 0.28, 0.75, 1.7, 0.75);
+      facadeWindows(s);
+      if (s.roofAccess) externalStair(s);
     }
-    const place = (obj, cell, xJit = 0.3, zJit = 0.3) => {
-      const [r, c] = cell;
-      obj.position.set(c * map2.cellSize + map2.cellSize / 2 + (rng() - 0.5) * xJit, floorY, r * map2.cellSize + map2.cellSize / 2 + (rng() - 0.5) * zJit);
-      obj.rotation.y = rng() * Math.PI * 2;
-      group.add(obj);
-    };
-    const bowlColors = [4159416, 13936188, 12546104, 5085830];
-    let ci = 0;
-    for (let i = 0; i < 9 && ci < candidates.length; i++, ci++) place(makeBowl(bowlColors[i % bowlColors.length]), candidates[ci], 0.45, 0.45);
-    const bedColors = [9056304, 10186799, 8272965];
-    for (let i = 0; i < 6 && ci < candidates.length; i++, ci++) place(makeBed(bedColors[i % bedColors.length]), candidates[ci], 0.2, 0.2);
-    for (let i = 0; i < 4 && ci < candidates.length; i++, ci++) place(makeCrate(), candidates[ci], 0.2, 0.2);
-    for (let i = 0; i < 2 && ci < candidates.length; i++, ci++) place(makeTable(), candidates[ci], 0.1, 0.1);
-    for (let i = 0; i < 8 && ci < candidates.length; i++, ci++) {
-      const [r, c] = candidates[ci];
-      const bone = makeBone();
-      bone.position.set(c * map2.cellSize + 0.45 + rng() * 0.6, floorY + 0.02, r * map2.cellSize + 0.45 + rng() * 0.6);
-      bone.rotation.y = rng() * Math.PI * 2;
-      group.add(bone);
+    function externalStair(s) {
+      const dir = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[s.doorSide];
+      const alongX = dir[1] !== 0;
+      const run = Math.min(11, (alongX ? s.w : s.d) + 3.5);
+      const off = (alongX ? s.d : s.w) / 2 + 0.95;
+      const cx = s.x + dir[0] * off;
+      const cz = s.z + dir[1] * off;
+      const ax = alongX ? cx - run / 2 : cx;
+      const az = alongX ? cz : cz - run / 2;
+      const bx = alongX ? cx + run / 2 : cx;
+      const bz = alongX ? cz : cz + run / 2;
+      rampMesh(M.wood, ax, 0.15, az, bx, s.h + 0.02, bz, 1.5, 0.2);
+      bridgeSurface(ax, az, 0.15, bx, bz, s.h + 0.02, 0.8);
+      const steps = Math.floor(run / 0.85);
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        box(
+          M.woodDark,
+          ax + (bx - ax) * t,
+          0.18 + t * s.h,
+          az + (bz - az) * t,
+          alongX ? 0.8 : 1.5,
+          0.1,
+          alongX ? 1.5 : 0.8
+        );
+      }
+      for (const t of [0.25, 0.6, 0.95]) {
+        cyl(M.woodDark, ax + (bx - ax) * t, t * s.h / 2, az + (bz - az) * t, 0.1, Math.max(0.4, t * s.h));
+      }
+      s.stairTop = { x: bx, y: s.h + 0.02, z: bz };
     }
-    const dustPositions = [];
+    for (const s of specs) building(s);
+    const bridgePairs = [
+      [[-9.5, -24], [-19, -19]],
+      [[9.5, 24], [19, 19]],
+      [[-24, -9.5], [-19, -19]],
+      [[24, 9.5], [19, 19]],
+      [[9.5, -24], [19, -19]],
+      [[-9.5, 24], [-19, 19]],
+      [[-38, 9.5], [-39, 19]],
+      [[38, -9.5], [39, -19]]
+    ];
+    const bridgePoints = [];
+    for (const [[ax, az], [bx, bz]] of bridgePairs) {
+      const A = byPos.get(`${ax},${az}`), B = byPos.get(`${bx},${bz}`);
+      if (!A || !B) continue;
+      const y = Math.min(A.h, B.h) + 0.02;
+      const dx = B.x - A.x, dz = B.z - A.z;
+      const len = Math.hypot(dx, dz) || 1;
+      const ux = dx / len, uz = dz / len;
+      const p1 = { x: A.x + ux * (A.w / 2 - 0.4), z: A.z + uz * (A.d / 2 - 0.4) };
+      const p2 = { x: B.x - ux * (B.w / 2 - 0.4), z: B.z - uz * (B.d / 2 - 0.4) };
+      rampMesh(M.wood, p1.x, y, p1.z, p2.x, y, p2.z, 1.7, 0.16);
+      bridgeSurface(p1.x, p1.z, y, p2.x, p2.z, y, 0.88);
+      for (const sgn of [-1, 1]) {
+        const ox = -uz * 0.8 * sgn, oz = ux * 0.8 * sgn;
+        rampMesh(M.woodDark, p1.x + ox, y + 0.85, p1.z + oz, p2.x + ox, y + 0.85, p2.z + oz, 0.09, 0.09);
+      }
+      bridgePoints.push({ x: (p1.x + p2.x) / 2, y, z: (p1.z + p2.z) / 2 });
+    }
+    const tower = { x: 11, z: -11, h: 15 };
+    box(M.stone, tower.x, tower.h / 2, tower.z, 5.6, tower.h, 5.6);
+    collider(tower.x, tower.z, 5.6, 5.6, 0, tower.h - 0.02);
+    for (let f = 0; f < 4; f++) {
+      addWindow(tower.x, 3 + f * 3.4, tower.z - 2.85, Math.PI);
+      addWindow(tower.x - 2.85, 3 + f * 3.4, tower.z, -Math.PI / 2);
+      addWindow(tower.x + 2.85, 4.6 + f * 3.4, tower.z, Math.PI / 2);
+    }
+    surfaces.push({
+      kind: "helix",
+      x: tower.x,
+      z: tower.z,
+      r: 4.35,
+      halfWidth: 1.05,
+      y0: 0,
+      stepRise: 0.42,
+      stepsPerTurn: 24,
+      turns: 2,
+      a0: Math.PI * 0.5,
+      dir: 1
+    });
+    for (let i = 0; i < 72; i++) {
+      const a = Math.PI * 0.5 + i / 24 * Math.PI * 2;
+      const y = (i + 1) * 0.42;
+      if (y > tower.h + 0.4) break;
+      box(
+        M.woodDark,
+        tower.x + Math.cos(a) * 4.35,
+        y - 0.08,
+        tower.z + Math.sin(a) * 4.35,
+        1.9,
+        0.16,
+        1.15,
+        { ry: -a }
+      );
+      if (i % 6 === 0) cyl(M.woodDark, tower.x + Math.cos(a) * 5.1, y / 2, tower.z + Math.sin(a) * 5.1, 0.1, y);
+    }
+    box(M.wood, tower.x, tower.h + 0.02, tower.z, 7.4, 0.24, 7.4);
+    rectSurface(tower.x, tower.z, 3.7, 3.7, tower.h + 0.14);
+    for (const [px2, pz2] of [[-3.2, -3.2], [3.2, -3.2], [-3.2, 3.2], [3.2, 3.2]]) {
+      cyl(M.woodDark, tower.x + px2, tower.h + 2, tower.z + pz2, 0.16, 4);
+    }
+    const bell = new Group();
+    bell.position.set(tower.x, tower.h + 3.5, tower.z);
+    const bellMesh = new Mesh(
+      new CylinderGeometry(0.55, 1.05, 1.5, 10),
+      new MeshStandardMaterial({ color: 9075274, roughness: 0.45, metalness: 0.65, flatShading: true })
+    );
+    bellMesh.position.y = -0.85;
+    bellMesh.castShadow = true;
+    bell.add(bellMesh);
+    group.add(bell);
+    const spire = new Mesh(new ConeGeometry(5.4, 5.6, 4), M.roof);
+    spire.position.set(tower.x, tower.h + 6.6, tower.z);
+    spire.rotation.y = Math.PI / 4;
+    spire.castShadow = true;
+    group.add(spire);
+    function stall(x, z, ry, mat) {
+      const g = new Group();
+      g.position.set(x, 0, z);
+      g.rotation.y = ry;
+      group.add(g);
+      box(M.woodDark, 0, 0.95, 0, 3.2, 0.14, 1.7, { parent: g });
+      for (const [px2, pz2] of [[-1.45, -0.7], [1.45, -0.7], [-1.45, 0.7], [1.45, 0.7]]) {
+        cyl(M.woodDark, px2, 1.35, pz2, 0.08, 2.7, { parent: g });
+      }
+      box(mat, 0, 2.85, -0.45, 3.7, 0.1, 1.5, { parent: g, rx: 0.42 });
+      box(mat, 0, 2.85, 0.45, 3.7, 0.1, 1.5, { parent: g, rx: -0.42 });
+      for (let i = 0; i < 5; i++) {
+        box(i % 2 ? M.clothA : M.fire, -1.2 + i * 0.6, 1.18, (rng() - 0.5) * 0.8, 0.42, 0.3, 0.42, { parent: g, cast: false });
+      }
+      collider(x, z, 3.3, 1.8, 0, 1.1);
+    }
+    stall(-8.5, 7.5, 0.3, M.clothA);
+    stall(-4.5, 11, -0.15, M.clothB);
+    stall(6.5, 10.5, 0.2, M.clothA);
+    stall(-11, -5.5, Math.PI / 2, M.clothB);
+    stall(12.5, 5.5, -Math.PI / 2, M.clothA);
+    for (const sx of [-1, 1]) {
+      box(M.stone, sx * 4.6, 3.4, 45.5, 2.4, 6.8, 2.4);
+      const cap = new Mesh(new ConeGeometry(2.1, 2.4, 4), M.roof);
+      cap.position.set(sx * 4.6, 8, 45.5);
+      cap.rotation.y = Math.PI / 4;
+      cap.castShadow = true;
+      group.add(cap);
+      collider(sx * 4.6, 45.5, 2.4, 2.4, 0, 6.8);
+    }
+    box(M.stoneDark, 0, 6.4, 45.5, 11.6, 1.5, 2.2);
+    for (let i = 0; i < 7; i++) {
+      cyl(M.iron, -3 + i, 5.1, 45.5, 0.045, 1.6, { cast: false });
+    }
+    const lampSpots = [];
+    for (const z of [-40, -28, -14, 14, 28, 40]) {
+      lampSpots.push([-5.2, z], [5.2, z + 3]);
+    }
+    for (const x of [-40, -28, -14, 14, 28, 40]) {
+      lampSpots.push([x, -5.2], [x + 3, 5.2]);
+    }
+    lampSpots.push([-9, -9], [9, 9], [-9, 12], [13, -6], [0, 44], [-28, 28], [28, -28], [-28, -28], [28, 28]);
+    lampSpots.forEach(([x, z], i) => addLamp(x, z, i % 9 === 0));
+    for (const z of [-20, 0, 20]) {
+      const pts = [];
+      for (let i = 0; i <= 12; i++) {
+        const t = i / 12;
+        pts.push(new Vector3(-6 + t * 12, 5.4 - Math.sin(t * Math.PI) * 0.9, z));
+      }
+      const line = new Line(
+        new BufferGeometry().setFromPoints(pts),
+        new LineBasicMaterial({ color: 2367788 })
+      );
+      group.add(line);
+      for (let i = 1; i < 6; i++) {
+        const p = pts[i * 2];
+        box(M.fire, p.x, p.y - 0.32, p.z, 0.3, 0.42, 0.3, { cast: false });
+      }
+    }
+    for (const [x, z, len, ry] of [[-14, 14, 8, 0], [14, -14, 8, 0], [-14, -32, 7, Math.PI / 2], [32, 14, 7, Math.PI / 2]]) {
+      box(M.iron, x, 0.85, z, ry ? 0.08 : len, 0.09, ry ? len : 0.08, { cast: false });
+      box(M.iron, x, 0.35, z, ry ? 0.08 : len, 0.09, ry ? len : 0.08, { cast: false });
+      collider(x, z, ry ? 0.3 : len, ry ? len : 0.3, 0, 1, { blocksProjectiles: false });
+    }
+    for (let i = 0; i < 46; i++) {
+      const a = rng() * Math.PI * 2, r = 15 + rng() * 29;
+      const x = Math.cos(a) * r, z = Math.sin(a) * r;
+      if (Math.abs(x) < 6.5 || Math.abs(z) < 6.5) continue;
+      if (rng() < 0.55) barrels.push({ x, z, y: 0.45 });
+      else crates.push({ x, z, y: 0.4, ry: rng() * 1.2 });
+    }
+    for (const [x, z] of [[-12, 12], [12, 12], [-12, -12], [-6, -34], [6, 34], [-34, 6], [34, -6]]) {
+      cyl(M.woodDark, x, 1.7, z, 0.24, 3.4, { rz: (rng() - 0.5) * 0.16 });
+      for (let b = 0; b < 4; b++) {
+        cyl(
+          M.woodDark,
+          x + (rng() - 0.5) * 1.6,
+          3.6 + rng() * 0.9,
+          z + (rng() - 0.5) * 1.6,
+          0.07,
+          1.9,
+          { rz: 0.7 + rng() * 0.7, rx: (rng() - 0.5) * 0.9 }
+        );
+      }
+      colliders.push({ x, z, r: 0.42, y0: 0, y1: 3.4 });
+    }
+    function instanced(geo, mat, list, place) {
+      if (!list.length) return;
+      const im = new InstancedMesh(geo, mat, list.length);
+      const m4 = new Matrix4();
+      const q = new Quaternion();
+      const e = new Euler();
+      const v = new Vector3();
+      const sc = new Vector3(1, 1, 1);
+      list.forEach((it, i) => {
+        place(it, v, e, sc);
+        q.setFromEuler(e);
+        m4.compose(v, q, sc);
+        im.setMatrixAt(i, m4);
+      });
+      im.instanceMatrix.needsUpdate = true;
+      im.castShadow = false;
+      im.receiveShadow = true;
+      group.add(im);
+    }
+    const winGeo = new PlaneGeometry(0.74, 1.08);
+    instanced(winGeo, M.windowLit, windowsLit, (it, v, e, sc) => {
+      v.set(it.x, it.y, it.z);
+      e.set(0, it.ry, 0);
+      sc.set(1, 1, 1);
+    });
+    instanced(winGeo, M.windowDark, windowsDark, (it, v, e, sc) => {
+      v.set(it.x, it.y, it.z);
+      e.set(0, it.ry, 0);
+      sc.set(1, 1, 1);
+    });
+    instanced(
+      new CylinderGeometry(0.36, 0.4, 0.9, 8),
+      M.wood,
+      barrels,
+      (it, v, e, sc) => {
+        v.set(it.x, it.y, it.z);
+        e.set(0, it.x * 1.7, 0);
+        sc.set(1, 1, 1);
+      }
+    );
+    instanced(
+      new BoxGeometry(0.8, 0.8, 0.8),
+      M.wood,
+      crates,
+      (it, v, e, sc) => {
+        v.set(it.x, it.y, it.z);
+        e.set(0, it.ry || 0, 0);
+        sc.set(1, 1, 1);
+      }
+    );
+    instanced(
+      new CylinderGeometry(0.07, 0.1, 3.4, 6),
+      M.iron,
+      lampPositions,
+      (it, v, e, sc) => {
+        v.set(it.x, 1.7, it.z);
+        e.set(0, 0, 0);
+        sc.set(1, 1, 1);
+      }
+    );
+    instanced(
+      new BoxGeometry(0.42, 0.55, 0.42),
+      M.fire,
+      lampPositions,
+      (it, v, e, sc) => {
+        v.set(it.x, 3.35, it.z);
+        e.set(0, 0.4, 0);
+        sc.set(1, 1, 1);
+      }
+    );
+    const dustCount = 260;
+    const dustPos = new Float32Array(dustCount * 3);
     const dustBase = [];
-    let tries = 0;
-    while (dustBase.length < 70 && tries++ < 400) {
-      const r = 2 + Math.floor(rng() * 20), c = 2 + Math.floor(rng() * 20);
-      if (map2.cells[r][c] === "#") continue;
-      const x = c * map2.cellSize + rng() * map2.cellSize;
-      const z = r * map2.cellSize + rng() * map2.cellSize;
-      const y = floorY + 0.3 + rng() * 4.2;
-      dustBase.push({ x, y, z, phase: rng() * Math.PI * 2, speed: 0.16 + rng() * 0.3 });
-      dustPositions.push(x, y, z);
+    for (let i = 0; i < dustCount; i++) {
+      const x = (rng() - 0.5) * 90, y = 0.4 + rng() * 7, z = (rng() - 0.5) * 90;
+      dustBase.push({ x, y, z, ph: rng() * 6.28 });
+      dustPos.set([x, y, z], i * 3);
     }
     const dustGeo = new BufferGeometry();
-    dustGeo.setAttribute("position", new Float32BufferAttribute(dustPositions, 3));
+    dustGeo.setAttribute("position", new BufferAttribute(dustPos, 3));
     const dust = new Points(dustGeo, new PointsMaterial({
-      color: 12569049,
-      size: 0.04,
-      sizeAttenuation: true,
+      color: 11450088,
+      size: 0.07,
       transparent: true,
-      opacity: 0.26,
+      opacity: 0.4,
       depthWrite: false
     }));
     dust.frustumCulled = false;
     group.add(dust);
-    const center = { x: 18, z: 18 };
-    map2.archers.forEach((a, i) => {
-      enemies.push(new Archer({
-        x: a.x,
-        y: floorY,
-        z: a.z,
-        yaw: Math.atan2(center.x - a.x, center.z - a.z),
-        level: 1
-      }, i));
+    const yawToCenter = (x, z) => Math.atan2(-x, -z);
+    const spawns = [];
+    for (const [x, z] of [
+      [0, 34],
+      [0, 18],
+      [0, -18],
+      [0, -34],
+      [18, 0],
+      [-18, 0],
+      [28, 28],
+      [-28, -28],
+      [28, -14],
+      [-28, 14],
+      [0, 7]
+    ]) {
+      spawns.push({ x, y: 0, z, yaw: yawToCenter(x, z), patrolRadius: 5.5, type: "rua" });
+    }
+    for (const [x, z] of [
+      [-9.5, -24],
+      [9.5, 24],
+      [-19, -19],
+      [19, 19],
+      [9.5, -24],
+      [-9.5, 24],
+      [-39, 19],
+      [39, -19],
+      [-24, 9.5],
+      [24, -9.5]
+    ]) {
+      const s = byPos.get(`${x},${z}`);
+      if (s) spawns.push({ x: x + 1.2, y: s.h + 0.02, z: z - 1.2, yaw: yawToCenter(x, z), anchored: true, type: "telhado", level: 1 });
+    }
+    const enterables = specs.filter((s) => s.enterable);
+    enterables.slice(0, 4).forEach((s) => {
+      if (s.balcony) spawns.push({ x: s.balcony.x, y: s.balcony.y, z: s.balcony.z, yaw: yawToCenter(s.balcony.x, s.balcony.z), anchored: true, type: "varanda", level: 1 });
     });
-    const colliders = [...map2.wallColliders, ...gateColliders, lockBox];
-    level = createLevelRuntime({
-      id: "casa",
-      index: 1,
-      name: "Casa",
-      floorY,
-      ceilingY,
-      spawn: { ...map2.spawn, y: floorY, yaw: Math.PI },
-      exit: { x: map2.exit.x, y: floorY, z: map2.exit.z, radius: 1.2, kind: "exit" },
+    enterables.slice(0, 4).forEach((s, i) => {
+      spawns.push({
+        x: s.x + (i % 2 ? 1.4 : -0.6),
+        y: i < 2 ? 0 : FLOOR_H,
+        z: s.z + (i % 2 ? -1.2 : 1.3),
+        yaw: yawToCenter(s.x, s.z),
+        anchored: i >= 2,
+        patrolRadius: 2.2,
+        type: "interior"
+      });
+    });
+    spawns.push({ x: tower.x + 2.2, y: tower.h + 0.14, z: tower.z - 2.2, yaw: yawToCenter(tower.x, tower.z), anchored: true, type: "torre", level: 2 });
+    spawns.push({ x: -7, y: 0, z: 9.5, yaw: 0.6, patrolRadius: 3, type: "mercado" });
+    spawns.push({ x: 7.5, y: 0, z: -7.5, yaw: -2.2, patrolRadius: 3, type: "mercado" });
+    spawns.forEach((sp, i) => enemies.push(new Archer(sp, i)));
+    const enterable0 = enterables[0];
+    const roofSpec = byPos.get("-9.5,-24");
+    const debugPoints = {
+      rua: { x: 0, y: 0, z: 40 },
+      praca: { x: 0, y: 0, z: 7 },
+      interior: { x: enterable0.x, y: 0, z: enterable0.z },
+      pisoSuperior: { x: enterable0.x + 1.2, y: FLOOR_H, z: enterable0.z },
+      varanda: enterable0.balcony ? { ...enterable0.balcony } : null,
+      telhado: { x: roofSpec.x, y: roofSpec.h + 0.02, z: roofSpec.z },
+      ponte: bridgePoints[0] || null,
+      torre: { x: tower.x + 2.2, y: tower.h + 0.14, z: tower.z + 2.2 }
+    };
+    const bounds = {
+      contains(x, z, margin = 0) {
+        return Math.abs(x) <= HALF + margin && Math.abs(z) <= HALF + margin;
+      },
+      clampXZ(pos, margin = 0) {
+        const lim = HALF - 1.2 + margin;
+        pos.x = clamp2(pos.x, -lim, lim);
+        pos.z = clamp2(pos.z, -lim, lim);
+        return pos;
+      },
+      isOutside(x, z, margin = 0) {
+        return Math.abs(x) > HALF + margin || Math.abs(z) > HALF + margin;
+      }
+    };
+    return createLevelRuntime({
+      id: "cidade",
+      index: 0,
+      name: "Cidade",
+      floorY: 0,
+      ceilingY: Infinity,
+      spawn: { x: 0, y: 0, z: 42, yaw: Math.PI },
+      exit: null,
+      // sem próxima fase: vitória ao limpar os inimigos
       root: group,
-      atmosphere: { fog: { color: 1054754, near: 12, far: 36 } },
+      atmosphere: {
+        fog: { color: 3488366, near: 20, far: 96 },
+        post: { colorLevels: 40, grain: 0.032, vignette: 0.3, overlayGrain: 0.035, overlayDither: 0.03 }
+      },
       cameraCollision: true,
       colliders,
-      surfaces: [],
-      targets: [lockTarget],
-      gates: map2.gates,
-      locks: [lockDef],
-      bounds: createRectBounds(W2, D2),
-      groundAt: () => floorY,
-      surfaceAt: () => floorY,
-      terrainAt: () => floorY,
-      waterAt: () => 0,
-      onArrowHit,
-      interact: null,
-      update(dt, time) {
-        if (doorOpen && doorAngle < 1.45) {
-          doorAngle = Math.min(1.45, doorAngle + dt * 2.8);
-          doorPivot.rotation.y = doorAngle;
-        }
-        lampA.intensity = 14 * (0.9 + Math.sin(time * 4.1) * 0.07);
-        lampB.intensity = 14 * (0.9 + Math.sin(time * 3.7 + 1.2) * 0.07);
-        hallLight.intensity = 12 * (0.94 + Math.sin(time * 1.7) * 0.04);
-        const pos = dustGeo.attributes.position;
-        for (let i = 0; i < dustBase.length; i++) {
-          const d = dustBase[i];
-          pos.setY(i, d.y + Math.sin(time * d.speed + d.phase) * 0.18);
-          pos.setX(i, d.x + Math.sin(time * d.speed * 0.4 + d.phase) * 0.05);
-        }
-        pos.needsUpdate = true;
-      },
-      reset() {
-      },
-      dispose() {
-        group.removeFromParent();
-        const mats = /* @__PURE__ */ new Set();
-        const geos = /* @__PURE__ */ new Set();
-        group.traverse((o) => {
-          if (o.geometry) geos.add(o.geometry);
-          if (o.material) {
-            if (Array.isArray(o.material)) o.material.forEach((m) => mats.add(m));
-            else mats.add(o.material);
-          }
-        });
-        for (const g of geos) g.dispose();
-        for (const m of mats) {
-          if (m.map) m.map.dispose();
-          m.dispose();
-        }
-      }
-    });
-    return level;
-  }
-
-  // src/levels/phase3-mask.js
-  var MASK_SIZE = 160;
-  var RING_INNER = 14.8;
-  var RING_OUTER = 16;
-  var FLOOR_Y = 10.2;
-  var CLASS_ORDER = ["MATA", "FOLHAGEM", "GRAMA", "TRILHA", "VERMELHO", "PEDRA", "TRONCO", "NEVOA", "OSSO", "LARANJA"];
-  var POSTS = [
-    {
-      "id": "post-0",
-      "name": "Posto Noroeste",
-      "x": -7.125,
-      "z": -7.125
-    },
-    {
-      "id": "post-1",
-      "name": "Posto Nordeste",
-      "x": 8.625,
-      "z": -8.625
-    },
-    {
-      "id": "post-2",
-      "name": "Posto Sudoeste",
-      "x": -6.375,
-      "z": 6.375
-    },
-    {
-      "id": "post-3",
-      "name": "Posto Sudeste",
-      "x": 6.375,
-      "z": 6.375
-    }
-  ];
-  var ENTRY = { "x": 0.375, "z": 13.125 };
-  function fromBase64(text) {
-    const bin = atob(text);
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
-  }
-  var MASK = fromBase64("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBgYGBgYGAgICAgIGBgYGBgYEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAQEBAQEBAQEBgYGBgYGBgYGBgYCAgICAgIGBgYGBgYGBgYGBgYGBAQEBAQEBAQEBAQEBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQEBAQEBAQEBgYGBgYGBgYGBgYGBgYCAgICAgIGBgYGBgYGBgYGBgYGBgICAgEEBAQEBAQEBAQEBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQEBAQEBAYGBgYGBgYGBgYGBgYGBgYGBgICAgIGBgYGBgYGBgYGBgYGBgICAgIBAQEBBAQEBAQEBAQEBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAQEBAQEBAEBBgYGBgYGBgYGBgYGBgYGBgYCAgIGBgYGBgYGBgYGBgYGBgYCAgICAQEBAQEGBgQEBAQEBAQEBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAQEBAQEBAEBAQYGBgYGBgYGBgYGBgYGBgYGBgYCBgYGBgYGBgYGBgYGBgYGAgICAgEBAQEBBgYGBgYEBAQEBAQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQEBAQEBAQEBAQBAQEGBgYGBgYGAgIGBgYGBgYGBgYGAgYGBgYGBgYGBgYGBgYGAQECAgICAgEBAQYGBgYGBgYEBAQEBAQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQEBAQEBAQEBAQCAgEBBgYGBgYGAQICAgYGBgYGBgYGBgYGBgYGBgYCAgYGBgYGAgEBAgICAgIBAQICBgYGBgYGBgYEBAQEBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQEBAQEBAQEBAQEAgIBAQEBAQYGBgEBAQECAgIGBgYGBgYGBgYGBgYCAgICAgICAgICAQICAgICAgICAgYGBgYGBgYGBgYEBAQEBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQEBAQEBAQEBAQEBAICAQEBAQEBBgICAQEBAgICAgYGBgYGBgYGBgYGBgICAgICAgICAgICAgICAgIBAgIGBgYGBgYGBgYGBgYEBAQEBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAYCAgIBAQEBAQICAgICAgICAgIGBgYGBgYGBgYGBgYGAgICAgICAgICAgICAgIBAQECBgYGBgYGBgYGBgYGBgYEBAQEBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAQEBAQEBAQEBAYGBgYGAgICAQEBAQICAgICAgICAgICBgYGBgYGBgYGBgYGBgYCAgICAgICAgICAgIBAQEBAgYGBgYGBgYGBgYGBgYGBgYEBAQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAQEBAQEBAQEBAYGBgYGBgICAQEBAQICAgICAgICAgICBQUGBgYGBgYGBgYGBgYGBgICAgICAgICAgICAQEBAQICBgYGBgYGBgYCAgYGBgYGBgQEBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBgYGBgYCAgIBAQECAgICAgICAgICAgUFBgYGBgYGBgYGBgYGBgYCAgICAgICAgICAgIBAQICAgYGBgYGBgICAgICBgYGBgYGBgQEBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBgYGBgYCAgICAQEBAQICAgICAgICAgIFBgYGBgYGBgYGBgYCBgYGBgICAgICAgICAgICAgICAgIGBgYGBgICAgIBAQYGBgYGBgYGBAQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAYGBgYGAgICAgIBAQECAgICAgICAgICAgYGBgYGBgYGBgYCAgIGBgYGAgICAgICAgICAgICAgICAgYGBgYCAgIBAQEBBgYGBgYGBgYEBAQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAYGBgYGAgICAgIBAQEBAgICAgICAgICAgIGBgYGBgYGBgYCAgIGBgYGBgYCAgICAgICAgICAgICAgICBgYCAgIBAQEBAQEGBgYGBgYGBgYEBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAYGBgYGBgICAgICAgEBAQECAgICAgICAgICAgYGBgYGBgYGAgIGBgYGBgYGAgICAgICAgICAgICAgICAgICAgICAQEBAQEBAgYGBgYGBgYGAQQEBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBgYGBgYGBgYCAgICAgICAgEBAgICAgICAgICAgICBgYGBgYGBgYGBgYGBgYGBgICAgICAgICAgICAgICAgICAgICAgEBAQEBAQICBgYGBgYGAQEBBAQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBgYGAQICBgYCAgICAgICAgIBAQICAgICAgICAgICAgYGBgYGBgYGBgYGBgYGBgYCAgICAgICAgICAgICAgICAgICAgIBAQEBAQICAgIGBgYGBgEBAQEEBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAUEBAQEBAQEBAYEBgYBAQEBAgICAgICAgICAgICAgICAgICAgICAgICAgICBgYGBgYGBgYGBgYGBgYGAgICAgICAgICAgICAgICBQUFAgICAQEBAQECAgICAgIGAgIBAQEBBgQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAUFBQUEBAQEBAQGBgEBAQEBAQICAgICAgICAgICAgICAgICAgICAgICAgICAgYGBgYGBgYGBgYGBgYGBgICAgICAgICAgICAgICAgUFBQUCAgIBAQEBAgICAgICAgICAQEBAgIGBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQGBgUFBQUFBQUEBAYGBgEBAQEBAQEBAgICAgICAgICAgICAgICAgICAgICAgICAgICBgYGBgYGBgYGBgYGBgYCAgICAgICAgICAgICBgUFBQUFBQICAQEBAgICAgICAgICAQEBAgICBgYEBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBgYFBQUFBQUFBQYGBgEBAQEBAQEBAQICAgICAgICAgICAgICAgICAgIBAQECAgICAgICBgYGBgYGBgYGBgYCAgICAgICAgICAgICBgYFBQUFBQUFAgEBAgICAgICAgICAgEBAQICAgYGBgQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAYGBgUFBQUFBQYGBgIBAQEBAQEBAQEBAgICAgICAgICAgICAgICAgIBAQEBAQICAgICAgICBgYGBgYGBgICAgICAgICAgICAgICAgYGBgUFBQUFBQUCAgICAgICAgICAgEBAQEBAgICBgYGBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAQGBgYGBQUFBQUGBgYCAQEBAQEBAQEBAQEBAgICAgICAgICAgIBAQEBAQEBAQEBAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBgYFBQUFBQUFBQICAgICAgICAgICAgIBAgICAgIGBgYEBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQCAgYGBgUFBQUFBgYCAgEBAQICAQEBAQEBAQECAgICAgIBAQEBAQEBAQEBAQEBAQICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgYGBgUFBQUFBQUFAgICAgICAgICAgICAgICAgICBgYGBgQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQEAgIGBgYFBQUFBQUFAgEBAQECAgEBAQEBAQEBAgICAgEBAQEBAQEBAQEBAQEBAQEBAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBgYGBgYGBQUFBQUCAgICAgICAgICAgICAgICAgYGBgYGBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQEAgICBgYGBQUFBQUFBQICAQEBAgIBAQEBAQEBAQECAgEBAQEBAQEBAQEBAQEBAQEBAQECAgICAgICAgICAgICAgICAgEBAgICAgICAgICAgYGBgYGBgUFBQUFBQICAgICAgICAgICAgICAgIGBgYGBgQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQEBAICAgYGBgUFBQUFBQUFAgICAgICAQEBAQEBAQEBAQEBAQkJCQEBAQEBAQEBAQEBAQEBAgICAgIGBgYCAgICAgICAgEBAQECAgICAgICAgYGBgYGBgYFBQUFBQUCAgICAgICAgICAgICAgICBgYGAQYGBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQEBAICAgIGBgYFBQUFBQUFBQICAgICAgIBAQEBAQEBAQEBAQEJCQkJAQEBAQEBAQEBAQEBBgYGBgYGBgYGBgICAgICAgEBAQEBAQECAgICAgIGBgYGBgYGBQUFBQUFAgICAgICAgICAgICAgICAgIGAQECBgYEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQEBAQBAgICAgYGAgUFBQUFBQICAgICAgICAgEBAQEBAQEBAQEBBAkJAQEBAQEBAQEBAQEBBgYGBgYGBgYGBgYCAgICAgEBAQEBAQEBAQECAgICAgIGBgYGBgUFBQUFBQICAgICAgICAgICAgICAgICAgEBAgIGBgQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAQBAQECAgICAgIFBQUFBQUCAgICAgICAgIBAQEBAQEBAQEBAQQEBAEBAQEBAQEBAQEBBgYGAgIGBgYGBgYGBgICAgIBAQEBAQEBAQEBAQECAgIBAQYGBgYGBgYFBQUCAgICAgICAgICAgICAgICAgIBAQICBgYEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAQEAQEBAgICAgICBQUFBQUFAgICAgICAgICAgEBAQEBAQECAQEBAQEBAQEBAQICAQEBAQYGAgICBgYGBgYGBgYGAgIBAQEBAQEBAgICAgIBAQEBAQECAgIGBgYGBgUFAgICAgICAgICAgICAgICAgICAgECAgYGBgQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAQEBAIBAQUFBQICBQUFBQUFBQICAgICAgICAgICAQEBAQECAgICAQIBAQEBAQICAgIBAQYGBgICAgYGBgYGBgYGBgYCAQEBAQECAgICAgICAgEBAQEBAQEGBgYGBgYGBgYCAgICAgICAgICAgICAgICAgICAgIGBgYGBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAEBAgICAgUFBQUFBQUFBQUFBQUCAgICAgICAgICAgEBAQEBAgICAgICAgICAgICAgICAQEGBgYGAgYGBgYGBgYGBgYGBgEBAQECAgICAgICAgICAgIBAQEBAQICBgYGBgYGAQICAgICAgICAgICAgICAgICAgICAgYGBgQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQBAQECAgIFBQUFBQUFBQUFBQUCAgICAgICAgICAgICAQEBAQICAgICAgICAgICAgICAgEBBgYGBgYGBgYGBgYGBgYGBgYCAgIBAQICAgICAgICAgICAgEBAQEBAgIGBgYCAgEBAgICAgICAgICAgICAgICAgICAgIGBgYGBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQBAQEBAQICBgUFBQUFBQUFBQUFAgICAgICAgICAgICAgEBAQEBAgICAgICAgICAgICAgEBAQYGBgYGBgYGBgYGBgYGBgYCAgICAQEBAQICAgICAgICAgICAgICAgICAgICAgEBAQEBAQEBAgICAgICAgICAgICAgICAgYGBgQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQEAQEBAQEBBgYFBQUFBgUFBQUFBQICAgICAgICAgICAgIBAQEBAgICAgICAgICAgICAgIBAQIGBgYGBgYGBgYGBgYGBgYCAgIBAQEBAQEBAgICAgICAgICAgICAgICAgICAQEBAQEBAQEBAQICAgICAgICAgICAgICAgIGBgYGBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEAQEBAQEBAQYGBgUFBgYGBQUFBQUCAgICAgICAgICAgICAQEBAgICAgICAgICAgICAgEBAQICBgYGBgYGBgYGBgYGBgYGAgICAQEBAQEJCQICAgICAgICAgIBAQICAgICAgIBAQEBAQEBAQECAgICAgICAgICAgICAgICBgYGBgQEBAQEBAQAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEAQEBAQEBAQEBBgYGBgYGBgYFBQUFAgICAgICAgICAgICAgEBAgICAgICAgICAgICCQkBAQECAgYGBgYGBgYGBgYGBgYGBgICAgEBAQEJCQkJAgICAgICAgIBAQEBAgICAgICAQEBAQEBAQEBAgICAgICAgICAgICAgICAgIGBgYGBAQEBAQEBAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAEBAgIBAQEBAQYGBgYGBgYGBgYGBgYCAgICAgICAgICAgIBAQICAgICAgICAgICAgkEBAEBAQEGBgYGBgYGBgYGBgYGBgICBgYCAgIBCQkJCQICAgICAgICAgEBAgICAgICAgIBAQEBAQEBAQICAgICAgICAgICAgICAgICBgYGBgQEBAQEBAQAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQBAQICAgEBAQEBBgYGAgIGBgYGBgYGAgICAgICAgICAgICAgECAgICAgICAQICAgYGBAQBAQEBAgYGBgYGBgYGBgYGBgYCAgYGBgICAQQEBAQCAgICAgICAgICAQICAgICAgICAgEBAQEBAQICAgICAgICAgICAgEBAgICAgYGBgYGBAQEBAQEBAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQCAQEBAgIBAQEBAQICAgECAgYGBgICAgECAgICAgICAgICAgIBAgICAgICAgEBAQIGBgYBAQEBAQICBgYGBgYGBgYGBgYGBgYGBgYCAgICBAQCAgICAgICAgICAgECAgICAgICAgEBAQEBAQICAgICAgICAgICAgEBAQICAgIGBgYGBgQEBAQEBAQAAAAAAAAAAAAAAAAEBAQEBAQEBAQCAgIBAQEBAQEBAQECAgIBAQEBAQECAgEBAQECAgICAgICAgIBAQICAgICAgEBAQEBAQYGAQEBAQYGAgIGBgYGBgYGBgYGBgYGBgYBAQICAgICAgICAgICAgICAgIBAQICAgIJCQkBAQEBAQECAgICAgICAgICAgIBAQECAgICAgIGBgYGBAQEBAQEAAAAAAAAAAAAAAAEBAQEBAQEBAQGAgICAQEBAQEBAQEBAQICAgIBAQEBAQEBAQEBAQEBAQICAgIBAQECAgICAgIBAQEBAQECAgIBAQEGBgICAgYGBgYGBgICBgYGBgEBAQICAgICAgICAgICAgICAgIBAQEBAgICBAQEBAEBAQEBAQICAgICAgICAgIBAQEBAgICAgICAgYGBgQEBAQEBAQAAAAAAAAAAAAABAQEBAQEBAQGBgICAgIBAQICAQEBAQEBAgICAgUFBQUBAQEBAQEBAQECAgEBAQEBAQICAgICAgECAgICAgICAgEBAQECAgICAgIGBgICAgIGBgEBAQECAgICAgICBQUCAgICAgIBAQEBAQICAgQEBAQBAQEBAQECAgICAgICAgICAgEBAQICAgICAgIGBgYGBAQEBAQEAAAAAAAAAAAAAAQEBAQEBAQEBgYCAgICAQECAgEBAQEBAQECAgUFBQUFBQEBAQEBAQECAgEBAQEBAQEBAgICAgICAgICAgICAgICAQEBAQICAgICAgEBAgICAgYBAQEBAgICAgICAgUFAgICAgICAQEBAQEBAgIEBAQBAQEBAQEBAgICAgICAgICAgIBAQEBAgICAgICBgYGBgQEBAQEBAAAAAAAAAAAAAQEBAQEBAQEBgYCAgICAQEBAgICAQEBAQEBAQEFBQUFBQEBAQECAgICAgIBAgIBAQEBAQECAgICAgICAgICAgICAgIBAQEEAgICAgIBAQEBAgIGAQECAgICAgICAgICAgICAgICAgEBAQEBAQEBAQEBAQEBAQEBAQICAgICAgICAgEBAQEBAQICAgICAgYGBgYEBAQEBAQEAAAAAAAAAAAEBAQEBAQEBAYGAgICAgEBAQICAgEBAQEBAQEBAQUBBQEBAQEBAgICAgIBAgICAQEBAQEBAgICAgICAgICAgICAgICAgEBBAQBAQEBAQEBAQEGBgYCAgICAgICAgICAgICAgICAgIBAQEBAgEBAQIBAQEBAQEBAQECAgICAgEBAgIBAQEBAQICAgICAgIGBgYGBgQEBAQEBAAAAAAAAAAABAQEBAQEBAQEAgICAgIBAQEBAQIBAQEBAQEBAQEBAQEBAQEBAQECAgIBAQICAgEBAQEBAQICAgICAgkJAgICAgICAgICAQECAgEBAQEBAQEBAQYCAgICAgICAgICAgICAgICAgIBAQEBAgICAgICAgICAgEBAQICAgICAgICAQEBAQEBAgICAgICAgICBgYGBgYEBAQEBAQAAAAAAAAABAQEBAQEBAQEBAICAgICAQEBAQECAgEBAQECAgEBAQEBAQEBAQEBAQEBAQICAgICAgICAgICAgICAgkJCQQCAgICAgICAgECAgIBAQEBAQECAgICAgICAgICAgICAgICAgICAgICAQEBAgICAgICAgICAgICAQICAgICAgICAgIBAQEBAQICAgICAgICAgIGBgYGBAQEBAQEBAAAAAAAAAQEBAQEBAQEBAQCAgICAgEBAQECAgIBAQEBAgICAQECAgICAgICAQECAgICAgICAgICAgICAgICAgIJCQQEAgICAgICAgIBAgIBAQEBAQUFAgICAgICAgICAgICAgICAgICAgICAgEBAgICAgICAgICAgICAQECAgICAgICAgICAgIBAQEBAgICAgICAgICBgYGBgYEBAQEBAQAAAAAAAAEBAQEBAQEBAQEAgICAgICAQEBAQIBAQEBAQECAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgQEAgICAgICAgICAgICAQEBAQECBQICAgICAgICAgICAgICAgICAgICAgICAQICAgICAgICAgICAgEBAgICAgICAgICAgICAQEBAQICAgICAgICAQEGBgYGBAQEBAQEAAAAAAAEBAQEBAQEBAQCAgICAgICAgEBAQEBAQEBAQEBAQICAgICAgICAgICBQUFBQUCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIBAQICAgICAgICAgICAgICAgICAgICAgICAgICAgICAQEBAgICAgUFAgICAQECAgICAgICAgICAgEBAQECAgICAgICAgEBAQYGBgQEBAQEBAQAAAAABAQEBAQEBAQCAgICAgICAgIBAQEBAQEBAgICAQICAgICAgICAgICBQUFBQUFBQICAgICAgICAgICAgICAgICAgICAgICAgICAgICAQICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIFBQUCAgEBAgICAgICAgICAQEBAQECAgICAgICAgIBAQEBBgYGBAQEBAQEAAAAAAQEBAQEBAQEAgICAgICAgICAgEBAQEBAQICAgICAgICAgICAgICBQUFBQUFBQUFAgICAgICAgIBAQECAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIFBQUFAQEBAQICAgICAgEBAQEBAQEBAgICAgICAgIBAQEBAQYGBgQEBAQEBAAAAAAEBAQEBAQEBAICAgICAgICAgIBAQEBAQEBAgICAgICAgICAgICAgUFBQUFBQUFBQICAgICAgICAQEBAQICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIFBQUFBQEBAQEBAgICAQEBAQEBAQEBAQICAgEBAgICAQEBAQEGBgYEBAQEBAQAAAAABAQEBAQEBAQCAgICAgICAgICAgEBAQEBAQEBAgICAgICAgICAgEBBQUFBQUFBQUCAgICAgICAgEBAQEBAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIBBQUFBQEBAQEBAQICAQEBAQEBAQEBAQECAgIBAQICAQEBAQECAgYGBAQEBAQEAAAABAQEBAQEBAQEAgICAgICAgICAgIBAQEBAQEBAQICAgICAgICAgEBAQEBBQUFBQUBAQICAgICAgEBAQEBAQICAgICAgICAgICAgICAgICAwMDAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAQEFBQEBAQEBAQEBAQEBAQEBAQEBAQECAgICAgICAgEBAQEBAgIGBgQEBAQEBAQAAAQEBAQEBAQEBAICAgICAgICAgICAgEBAQEBAQECAgECAgICAgIBAQEBAQEGBgUBAQICAgICAgIBAQEBAQECAgICAgICAgICAgICAgICAwMDAwMDAwMDAwICAgICAgICAgICAgICAgICAgICAgICAQEBAQEBAQEBAQICAgEBAQEBAQEBAQECAgICAgICAgIBAQEBAgICBgYEBAQEBAQEAAAEBAQEBAQEBAICAgICAgICAgICAgICAQEBAQEBAQEBAQIBAQICAgIBAQEBBgYCAgICAgICAgICAQEBAQEBAgICAgICAgICAgICAgICAwMDAwMDAwMDAwMDAwICAgICAgICAgICAQECAgICAgICAQEBAQEBAQEBAQICAgIBAQEBAQEBAQEBAQICAgICAgICAQEBAQICAgYGBAQEBAQEBAAABAQEBAQEBAQCAgICAgICAgICAgICAgEBAQEBAQEBAQEBAQECAgICAgIBAQECAgICAgICAgICAgICAQEBAQECAgICAgICAgIDAwMDAwMDAwMDAwMDAwMDAwMDAgICAgICAgICAQEBAQICAgICAgEBAQEBAQEBAQICAgICAQEBAgICAQEBAQICAgICAgICAgEBAQECAgICBgQEBAQEBAQAAAQEBAQEBAICAgICAgICAgICAgICAgICAgICAQEBAQEBAQECAgICAgICAgICAgICAgICAgICAgICAgEBAQEBAgICAgICAgIDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAgICAgICAgEBAQEBAgICAgIBAQEBAQICAgICAgICAgEBAgICAgIBAQICAgICAgICAgIBAQEBAgICAgYEBAQEBAQEAAAEBAQEBAQCAgICAgICAgICAgICAgICAgICAgEBAQEBAQICAgICAgICAgICAgICAgICAgICAgICAgICAgEBAQICAgICAgMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMCAgICAgEBAQEBAQECAgICAQEBAQICAgICAgICAgICAQICAgICAQICAgICAgICAgIBAQEBAQICAgIGBAQEBAQEBAAEBAQEBAQCAgICAgICAgICAgICAgICAgICAgIBAQEBAQECAgICAgICAgICAgICAgICAgICAgICAgICAgIBAQECAgICAgMDAwMDAwMDAgICAgICAgIDAwMDAwMDAwMDAwICAgIBAQEBAQEBAgICAQEBAQECAgICAgICAgICAgEBAgICAQEBAgICAgICAgIBAQEBAQICAgICBgQEBAQEBAQEBAQEBAQEAgICAgICAgICAgICAgICAgICAgICAgEBAQEBAgICAgICAgICAgICAgICAgICAgICAgICAgIBAQECAgICAgIDAwMDAwMCAgICAgICAgICAgIDAwMDAwMDAwMCAgICAQEBAQEBAgICAgEBAQEBAQICAgICAgICAgIBAQEBAQEBAQICAgICAgICAQEBAQECAgICAgYEBAQEBAQEBAQEBAQEBAICAgICAgICAgICAgICAgICAgICAgICAQEBAQICAgICAgICAgICAgICAgICAgICAgICAgIBAQECAgICAgICAwMDAwMCAgICAgICAgICAgICAgMDAwMDAwMDAgICAgEBAQEBAQICAgEBAQECAQEBAQEBAgECAgIBAQEBAQEBAQECAgICAgICAgIBAQEBAgICAgIGBAQEBAQEBAQEBAQEBAQCAgEBAgICAgICAgICAgICAgICAgICAQEBAQICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgMDAwMCAgICAgICAgICAgICAgICAwMDAwMDAwMDAwMBAQEBAQECAgIBAQECAgEBAQEBAQEBAgICAQEBAQECAQECAgICAgICAgICAQEBAgICAgICBgYEBAQEBAQEBAQEBAQEBgIBAQICAgICAgICAgICAgICAgICAgEBAQICAgICCAICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDAwMDAgICAgICAgICAgICAgICAgMDAwMDAwMDAwMDAwEBAQECAgICAgICAgICAQEBAgICAgICAgEBAQECAgICAgICAgIBAQECAQEBAQICAgICAgIGBAQEBAQEBAQEBAQEBAICAQEBAgICAgICAgICAgICAgICAgIBAQICAgICCAgCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAwMDAgICAgICAgICAgICAgICAgICAwMDAwMDAwMDAwMDAgICAgICAgICAgICAgEBAgICAgICAgICAQEBAQICAgICAgICAQEBAQEBAQICAgICAgICBgYEBAQEBAQEBAQEBAQCAgEBAQICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIFBQICAgICAgICAgICAgICAgICAgMDAwICAgICAgICAgICAgICAgICAgMDAwMDAwMDAwMDAwICAgICAgIBAQICAgIBAgICAgICAgICAgECAgIBAgICAgICAQEBAQICAgICAgICAgICAgYGBAQEBAQEBAQEBAQEAgIBAQECAgICAgICAgICAgICAQICAgICAQICAgICAgICAgICAgICAgIFBQUFBQICAgICAgICAgICAgICAgIDAwMCAgICAgICAgICAgICAgICAgIDAwMDAwMDAwMDAwMCAgICAgICAQECAgICAQICAgICAgICAgICAgICAQECAgICAgEBAQICAgICAgICAgICAgICBgQEBAQEBAQEBAQEBAICAQEBAgICAgICAgICAgICAQECAgICAQECAgICAgICAgICAgICAgICBQUFBQUCAgICAgICAgICAgICAgIDAwMDAgICAgICAgICAgICAgICAgICAwMDAwMDAwMDAwMCAgICAgICAgEBAgIBAQECAgICAgICAgICAgICAgIBAgICAgICAQECAgICAgICAgICAgICAgYEBAQEBAQEBAQEBAQCAgEBAQECAgICAgECAgICAQECAgICAQEBAgICAgICAgICAgICAgICAgUFBQUGBgICAgICAgICAgICAgICAwMDAwICAgICAgICAgICAgICAgICAgMDAwMDAwMDAwMCAgICAgICAgIBAQIBAQEBAgICAgECAgICAgICAgICAgECAgICAgIBAQICAgICAgICAgICAgICBAQEBAQEBAQEBAQEAgICAQEBAQICAgIBAQICAgEBAgICAQEBAgICAgICAgICAgICAgICAgYGAgICBgYCAgICAgICAgICAgICAgIDAwMCAgICAgICAgICAgICAgICAgIDAwMDAwMDAwMCAgICAgICAgICAQEBAQEBAgICAgIBAgICAgICAQEBAgIBAQICAgICAgEBAgICAgICAgICAgICAgQEBAQEBAQEBAQEBAICAgEBAQICAgICAQICAgIBAQECAgEBAgICAgICAgICAgICAgICAgIGAgICAgYCAgICAgICAgICAgICAgICAgMDAgICAgICAgICAgICAgICAgICAwMDAwMDAwMCAgICAgICAgICAgICAgIBAgICAgICAQECAgICAgEBAQEBAQECAgICAgEBAQICAgICAgICAgICAgYEBAQEBAQEBAQEBAQCAgEBAQECAgICAgICAgICAQEBAQICAgICAgICAgICAgICAgICAgICAgICAgYGAgICAgICAgICAgICAgICAgIDAwICAgICAgICAgICAgICAgICAgMDAwMDAwMCAgICAgICAgICAgICAgICAgICAgICAgEBAQICAgIBAQEBAQEBAQIBAQEBAQEBAgICAgICAgICAgYGBAQEBAQEBAQEBAQEAgIBAQEBAQICAgICAgICAgEBAQEBAgICAgICAgICAgICAgICAgICAgICAgICBgICAgICAgICAgICAgICAgICAwMDAgICAgICAgICAgICAgICAgMDAwMDAwMCAgICAgICAgICAgICAgICAgICAgICAgEBAQEBAgIBAQEBAQEBAQEBAQEBAQEBAQICAgICAgICAgIGBgQEBAQEBAQEBAQEBAICAQEBAQEBAgICAgICAgIBAQEBAQICAgICBQUFBQUCAgICAgICAgIGBgICAgIGAgICAgICAgICAgICAgICAgIDAwICAgICAgICAgICAgICAgIDAwMDAwMDAgICAgICAgICAgICAgICAgICAgICAgEBAQEBAgIBAQEBAQEBAQEBAQEBAQEBAQECAgICAgICAgICAgYEBAQEBAQEBAQEBAQCAgIBAQEBAQICAgICAgICAQEBAQEBAgICAgUFBQUFBQICAgICAgIGBgYGAgICBgICAgICAgICAgICAgICAgICAwMDAgICAgICAgICAgICAgIDAwMDAwMDAgICAgICAgICAgICAgICAgICAgICAgEBAQECAgICAQEBAQEBAQEBAQEBAQEBAQICAgICAgICAgICAgICBAQEBAQEBAQEBAQEAgICAQEBAQECAgICAgICAgIBAQEBAQICAgIFBQUFBgYCAgICAgICAgYGBgICAgYCAgICAgICAgICAgICAgICAgMDAwMCAgICAgICAgICAgIDAwMDAwMDAwICAgICAgIBAgICAgICAgICAgICAgIBAQEBAgICAQEBAQEBAQEBAQEBAQEBAQEBAgICAgICAgICAgICAgQEBAQEBAQEBAQEBAICAgIBAQEBAgICAgECAgICAQEBAQEBAgICAgYGBgYGAgICAgICAgIGBgICAgIDAwMDAgICAgICAgICAgICAgICAwMDAwMCAgICAgICAgMDAwMDAwMDAwMCAgICAgECAQECAgICAgICAgICAgIBAQEBAgICAgEBAQEBAQEBAQEBAQEBAQEBAQICAgICAgICAgICAgIEBAQEBAQABAQEBAQEAgICAQEBAQECAgEBAgICAgIBAQEBAQICAgIBAQEBAgICAgICAgICAQECAgIFAwMDAwMDAgICAgICAgICAgICAgMDAwMDAwMDAwMDAwMDAwMDAwMDAwMCAgICAgEBAQEBAQICAgICAgICAgIFBQEBAQECAgEBAQEBAQECAgEBAQEBAQEBAQICAgICAgICAQICAgIEBAQEBAQAAAQEBAQEBAICAQEBAQEBAQEBAQICAgICAgEBAQECAgICAQEBAQICAgICAgICAgEBAQICBQMDAwMDAwMCAgMCAgICAgICAgICAwMDAwMDAwMDAwMDAwMDAwMDAwMDAgICAgIBAQECAQUCAgIBAgICAgUFBQUFAQEBAQEBAQEBAgICAgICAQICAQEBAQECAgICAgICAQECAgICBAQEBAQEAAAEBAQEBAQCAgEBAQEBAQEBAQECAgICAgICAgEBAgICAgICAgICAgICAgICAgIBAQEBBQUDAwMDAwMDAwMDAwICAgICAgICAgMDAwMDAwYGAwMDAwMDAwMDAwMDAgICAgICAgEBAgIFBQIBAQECAgIFBQUFBQUCAgEBAQEBAgICAgICAQECAgEBAQEBAgICAgICAgEBAgICAgQEBAQEBAAABAQEBAQEAgICAQEBAQEBAQEBAgICAgICAgIBAQECBQUCAgICAgICAgICAgICAgEBAQMDAwMDAwMDAwMDAwMCAgICAgICAgMDAwMDAwMGAwMDAwMDAwMDAwMDAgICAgICAgIBAQEBBQUFAQEBAQEBAQUFBQUGAgICAQEBAQICAgICAgEBAQEBAQEBAgICAgICAgIBAQICAgIEBAQEBAQAAAQEBAQEBAICAgEBAQEBAQEBAQICAgICAgICAgIBBQUFBQUCAgICAgICAgICAgICAgMDAwMDAwMDAwMDAwMDAwICAgICAgIDAwMDAwMDAwMDAwMDAwMDAwMCAgICAgICAgICAgEBAQUFBQEBAQEBAQECAgIGBgICAgEBAQECAgICAgIBAQEBAQECAgICAgICAgICAgICAgICBAQEBAQEAAAEBAQEBAQCAgICAQEBAQEBAQEBAgICAgICAgICBgUFBQUFBQUFAgICAgICAgICAgIDAwMDAwMDAwMDAwMDAwMDAgICAgIDAwMDAwMDAwMDAwMDAwMDAwMCAgICAgICAgICAgICAQEFBQUBAQICAgICAgICAgICAgIBAQEBAgICAgICAQEBAQEBAgICAgICAgICAgICAgICAgQEBAQEBAAAAAQEBAQEBAICAgEBAQEBAQEBAQECAgICAgICAgYGBQUFBQUFBQICAgICAgICAgICAgMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwICAgICAgICAgICAgICAgICBQUBAQICAgICAgICAgICAgICAQEBAgICAgICAgEBAQEBAQICAgICAgICAgICAgICAgQEBAQEBAAAAAAEBAQEBAQCAgIBAQEBAQECAgEBAQEBAQECAgIGBgYFBQUFBQUFAgICAgICAgICAgIDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIBAgICAgICAgIBAQEBAQECAgICAgICAgICAgICAQEEBAQEBAQAAAAABAQEBAQEAgIBAQEBAQICAgEBAQEBAQEBAQIGBgYGBgUFBQUFBQUCAgICAgICAgICAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAQEBAQECAgICAgICAgICAgIBAQEBBAQEBAQEAAAAAAQEBAQEBAIBAQEBAgICAgIBAQEBAQEBAQEGBgYGBgYGBQUFBQUGBQUFBQICAgICAgMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAQECAgICAgICAgICAgICAQEBAQEBAQEBAQECAgICAgICAgICAgIBAQEBAQQEBAQEBAAAAAAEBAQEBAQEAQEBAQICAgICAQEBAQEBAQEGBgYGBgYGBgUFBQUGBgUFBQUFBQICAgIDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgEFBQUFBQUCAgICAgICAgIBAQEBAQEBAQECAgICAgICAgICAgIBAQEBAQQEBAQEBAQAAAAAAAQEBAQEBAEBAQECAgICAgEBAQEBAQEBAQYGBgYGBgYCAgICBgYFBQUFBQUFBQUCAgMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICCAgBBQUFBQUFBQUCAgICAgICAQEBAQEBAQEBAQICAgICAgICAgIBAQEBAQIEBAQEBAQAAAAAAAAEBAQEBAQBAQECAgICAgIBAQEBAQEBAQECAgIGBgYCAgIGBgYGBQUFBQUFBQUFBQICAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAQgBAQUFAgIFBQUFAQICAgICAgEBAQEBAQEBAQECAgICAgICAgEBAQEBAQECBAQEBAQEAAAAAAAABAQEBAQEBAICAgICAgICAQEBAQEBAQEBAQEBAQEBAgYGBgICAgYFBQUFBQUFBQUCAgIDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgEBAQEBAQICAgUFBQEBAgICAgEBAQECAgEBAQECAgICAgICAgIBAQEBAQECBAQEBAQEBAAAAAAAAAAEBAQEBAQCAgICAgICAgIBAQEBAQEBAQEBAQEBAQkJBgYGBgYGBgUFBQUFBQUGAgICAgMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIBAQICAQEBAQIBAQEBAQEBAQEBAQEBAQIBAQECAgICAgICAgIBAQEBAgICAgQEBAQEBAAAAAAAAAAABAQEBAQEAgICAgICAgICAQEBAQEBAQEBAQEBAQkJCQkGBgYGBgYFBQUFBQUGBgICAgIDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMCAgICAgICAgICAgICAgICAgICAgICAgICAgICAQECAgICAgIBAQEBAQEBAQEBAQEBAQEBAQECAgICAgICAgIBAQEBAQICAgIEBAQEBAQAAAAAAAAAAAQEBAQEBAQCAgICAgICAgEBAQEBAQEBAQECAgIJCQkJBgYGBgYGBQUFBQUCAgYCAgICAgMDAwMCAgMDAwMDAwMDAwMDAwMDAwMDAgICAgICAgICAgICAgICAgICAgICAgICAgICAgEBAQICAgICAQEBAQIBAQEBAQEBAQEBAQEBAQICAgICAgICAQEBAQICAgIEBAQEBAQEAAAAAAAAAAAABAQEBAQEAgICAgICAgIBAQEBAQEBAgICAgICBAQEBAEBAQYGBgUFAgICAgICAgICAgIDAwMCAgICAwMDAwMDAwMDAwMDAwMDAwMCAgICAgICAgICAgICAgICAgICAgICAgICAgIBAQICAgICAgICAQICAQEBAQEBAQEBAQEBAQECAgICAgICAgEBAQECAgICBAQEBAQEAAAAAAAAAAAAAAQEBAQEBAICAgICAgICAQEBAQEBAQICAgICAQQEBAQBAQEBBgYGAgICAgICAgICAgICAgICAgICAgIDAwMDAwMDAwMDAwMDAwMDAgICAgICAgICAgICAgICAgICAgICAgICAgIBAQICAgICAgICAgICAgEBAQEBAQEBAQEBAQECAgICAgICAgIBAQECAgICAgQEBAQEBAAAAAAAAAAAAAAEBAQEBAQEAgICAgICAgEBAQEBAQEBAQIBAQEBAQEBAgIBAQEGBgICAgICAgICAgICAgICAgICAwICAgIDAwMDAwMDAwMDAwMDAwMCAgICAgICAgICAgICAgICAgICAgICAgIBAQICAgICAgICAgICAgIBAgICAgEBAQEBAQECAgICAgICAgICAgICAgICAgQEBAQEBAQAAAAAAAAAAAAAAAQEBAQEBAICAgICAgIBAQEBAQEBAQEBAQEBAQEBAQIBAQECBgICAgICAgICAgICAgICAgICAwMCAgICAgMDAwMDAwMDAwMDAwMDAgICAgICAgICAgICAgICAgICAggIAgIBAQECAgICAgICAgICAgICAQICAgICAQEBAQECAgICAgICAgIBAQICAgICAgIEBAQEBAQAAAAAAAAAAAAAAAAEBAQEBAQEAgICAgICAgEBAQEBAQEBAQEBAQEBAQICAQEBAgICAgICAgICAgICAgICAgICAgIDAwICAgICAwMDAwMDAwMDAwMDAwICAgICAgICAgICAgICAgkJAggICAICAQEBAgICAgICAgICAgICAgEBAQICAgICAgICAgICAgICAgICAQECAgICAgIEBAQEBAQEAAAAAAAAAAAAAAAABAQEBAQEBAICAgICAgICAQEBAQEBAQEBAQEBAQICAgEBAQEBAgICAgICAgICAgICAgICAgICAgMCAgICAwMDAwMDAwMDAwMDAwICAgICAgICAgICAgICAgIJCQkBCAgCAgEBAgICAgICAgICAgICAgIBAQEBAgICAgICAgICAgICAgICAgICAgICAgICBAQEBAQEBAAAAAAAAAAAAAAAAAAEBAQEBAQEAgICAgICAgEBAQEBAgIBAQEBAQICAgIBAQEBAQICAgICAgICAgICAgICAgICAgIDAwMCAwMDAwMDAwMDAwMDAwICAgICAgICAgICAgICAgIEBAQEAQECAgIBAQICAgICAgICAgICAgICAQUBAQICAgICAgICAgICAgICAgICAgICAgICBAQEBAQEBAAAAAAAAAAAAAAAAAAABAQEBAQEBAICAgICAgIBAQEBAQECAgEBAQEBAgIBAQEBAQECAgICAgICAgICAgICAgICAgICAgMDAwMDAwMDAwMDAwMDAwICAgICAgICAgICAgICAgICAgQEAgICAgICAQECAgICAgICAgICAgICAgUFBQUCAgICAgICAgICAgICAgICAgICAgICAgQEBAQEBAQAAAAAAAAAAAAAAAAAAAAEBAQEBAQEAgICAgICAQEBAQEBAgICAQEBAQEBAQEBAQEBAgICAgICAgICAgICAgICAgICAgICAwMDAwMDAwMDAwMDAwICAgICAgICAgICAgICAgICAgICAgICAgICAgEBAQICAgICAgICAgICAgUFBQUFBQUCAgICAgICAgICAgICAgICAgICAgQEBAQEBAQAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAICAgICAgIBAQEBAQICAgICAQEBAQECAgIBAQECAgICAgICAgICAgICAgICAgICAgIDAwMDAwMDAwMDAwICAgICAgICAgICAgQEBAICAgICAgICAgICAgIBAQECAgICAgICAgICAgUFBQUFBQUFAgICAgICAgICAgICAgICAgICAgIEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEAgICAgICAgEBAQICAgICAgIBAQEBAgICAgIBAQICAgICAgICAgICAgICAgICAgICAgMDAwMDAwMDAwICAgICAgICAgICAgIEBAQCAgICAgICAgICAgICAgIBAQICAgICAgICAgIFBQUFBQUFBQICAgICAgICAgICAgICAgICAgIEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAICAgICAgIBAQECAgICAgICAgEBAQEBAgICAQECAgICAgICAgICAgICAgICAgICAgICAwMDAwMDAwMDAgICAgICAgICAgIBAQQCAgICAgICAgICAgICAgICAgEBAgICAgICAgICAgUFBQUFBQICAgICAgICAgICAgICAgICAgICBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEAgICAgICAQEBAgICAgICAgIBAQEBAQICAgIBAgICAQEBAQICAgICAgICAgICAgICAgIDAwMDAwMDAwICAgICAgICAgICAgEBAgICAgICAgICAgICAgICAgICAQkJAgICAgICAgICAgUFBQICAgEBAgICAgICAgICAgICAgICBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAICAgICAgEBAQICAgICAgICAgICAgICAgIBAQECAQEBAQEBAgICAgICAgICAgICAgICAwMDAwMDAwMDAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIJCQQCAgICAgICAgICAgICAgICAQECAgICAgICAgICAgICAgQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEAgICAgICAQEBAgICAgICAgICAgICAgICAgEBAQEBAQEBAgICAgICAgICAgICAgICAgMDAwMDAwMDAwICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIEBAQEAgICAgICAgICAgICAgICAgIBAQEBAQEBAQICAgICAgQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQCAgICAQEBAQEBAgICAgICAgICAgICAgICAgEBAQECAgIBAgICAgICAgICAgICAgIDAwMDAwMDAwMDAgICAgICAgICAgICAgICAgICAgICAgIBAQECAgICAQQEAgICAgICAgICAgICAgICAgICAQEBAQEBAQEBAgICAgQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEAgICAgEBAQEBAQECAgICAgECAgICAgICAgIBAQECAgIBAQICAgICAgICAgICAgICAgMDAwMDAwMDAwMCAgICAgICAgICAgICAgICAgICAgICAQECAgICAgEBAQECAgICAgICBgYCAgICAgICAgIBAQEBAQEBAQICAgIEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQCAgEBAQEBAQEBAQICAgIBAQICAgEBAgIBAQECAgICAQEBAgICAgICAgICAgICAgIDAwMDAwMDAwMDAwICAgICAgICAgICAgICAgICAgICAgICAgICAgIBAQEBAgICAgICAgYGAgICAgICAgICAgEBAQEBAQICAgIEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAICAQEBAQEBAQEBAgICAQEBAQEBAQIBAQECAgICAQEBAQECAgICAgICAgICAgICAgMDAwMDAwMDAwMCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgEBAgICAgICAgIGAgICAgICAgICAgICAQEBAQICAgIEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEAgIBAQEBAQEBAQECAgIBAQEBAQIBAQECAgICAgEBAQEBAgICAgICAgICAgICAgICAwMDAwMDAwMDAwICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIBAQICAgIEBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAICAgEBAgIBAQEBAQICAgICAQICAQEBAQICAgICAQEBAQICAgICAgIBAgICAgICAgMDAwMDAwMDAwMDAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBgICAgIFBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEAQEBAgICAQEBAQECAgICAgICAgEBAQECAgICAgEBAQECAgICAgIBAQECAgICAgICAwMDAwMDAwMDAwMCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAQICAgICBgYGBgEBBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQBAQICAgIBAQEBAQICAgICAgIBAQECAgICAgICAQEBAgICAgIBAQEBAgICAgICAgMDAwMDAwMDAwMDAgICAgICAgICAgICAgICAgICAgICAgICAggCAgICAgICAgICAgICAgICAQECAgICAgYGBgYCBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAEBAQICAgICAgICAgICAgIBAgICAgICAgICAgEBAQICAgICAQEBAQICAgICAgIDAwMDAwMDAwMDAwICAgICAgICAgICAgICAgICAgICAgICAgIICAICAgICAgICAgICAgICAQEBAgICAgEBAQECBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEAQEBAgICAgICAgICAgIBAQICAgICAgICAgIBAQEBAgICAgEBAQICAgICAgICAgMDAwMDAwMDAwMCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAQICAQEBAQECAgIBAQEBBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQBAQICAgICAQICAgICAQECAgICAgICAgIBAQEBAQICAgEBAQEBAgICAgICAgIDAwMDAwMDAwMDAwICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgEBAQEBAQEBAgICAgEBBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAICAgICAQEBAQEBAQICAgICAgICAgICAQEBAQEBAgIBAQEBAQEBAgICAgICAwMDAwMDAwMDAwMDAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIBAQEBAQEBAgICAgIBBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEAgICAQEBAQEBAQECAgICAgICAgICAgIBAQEBAgICAgEBAQEBAQECAgICAgIDAwMDAwMDAwMDAwMCAgICAgICAQECAgICAgICAgICAgICAgICAQECAgICAgICAgEBAQEBAgICAgIBBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQCAgEBAQEBAQECAgICAgICAgICAgICAQEBAgICAgICAQEBAQEBAgICAgICAgIDAwMDAwMDAwMDAwICAgICAgIBAQICAgICAgICAgICAgICAQEBAgICAgIBAgICAgICAgICAgICBAQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAIBAQEBAQECAgICAgICAgICAgICAgIBAQICAgICAgIBAQEBAQICAgICAgICAgMDAwMDAwMDAwMDAgICAgICAQICAgICAgICAgICAgICAgEBAQICAgEBAQECAgICAgICAgICBAQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEAgEBAQICAgICAgICAgICAgICAgIBAQEBAgICAgICAgICAQECAgICAgICAgIDAwMDAwMDAwMDAwMCAgICAgICAgICAgICAgICAgICAgEBAQECAgIBAQEBAgICAgICAgICBAQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQCAgICAgICAgICAgICAgICAgICAQEBAQEBAgICAgICAgIBAQECAgICAgICAgMDAwMDAwMDAwMDAwICAgICAgICAgICAgICAgICAgEBAQEBAgIBAQEBAQEBAQEFBQUFBAQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQCAgICAgICAgICAgICAgICAgIBAQEBAQECAgICAgICAQEBAQICAgICAgICAwMDAwMDAwMDAwMDAgICAgICAgICAgICAgICAgICAQEBAQEBAQEBAQEBAQEBBQUEBAQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAICAgICAgICAgICAgICAgICAgEBAQEBAQICAgICAgEBAQEBAgICAgICAgMDAgICAgMDAwMDAwICAgICAgICAgICAgICAgICAgICAQEBAQEBAQEBAQEBAQUEBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEAgICAgICAgICAgICAgICAgICAQEBAQEBAgICAgEBAQEBAQICAgICAgICAgICAgICAgMDAwICAgICAgICAgICAgICAgICAgICAgICAgIBAQEBAgICAQIEBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEAgICAgICAgICAgICAgICAQEBAQEBAQECAgICAQEBAQECAgICAgICAgICAgICAgICAwICAgICAgICAgICAgICAgICAgICAgICAgICAgEBAQICAgQEBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQCAgICAgICAgICAgICAgEBAQEBAQEBAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAwMDAwMDAwICAgICAgICAgICAgICAgICAgICAgQEBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQCAgICAgICAgICAgICAQEBAQEBAQECAgICAgICAgICAgICAgICAgICAgICAgICAgICAwMDAwMDAwMDAwICAgICAgICAgICAgICAgICBAQEBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQCAgICAgICAgICAgICAgEBAQEBAQICAgICAgICAgICAgICAgICAgICAgICAgICAgMDAwMDAwMDAwMCAgICAgICAgICAgICAgIEBAQEBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAQCAgICAgICAgICAgIBAQEBAQEBAQICAgIBAgICAgICAgICAgICAgICAgICAgMDAwMDAwMDAwMCAgICAgICAgICAgICAgQEBAQEBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAQCAgICAgICAgICAgEBCQkBAQEBAgIBAQICAgICAgICAgICAgICAgICAwMDAwMDAwMDAgICAgICAgICAgICAgICBAQEBAQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQEBAQCAgICAgICAgIBAQkJCQEBAQEBAQICAgIDAwICAgICAgICAgICAgMDAwMDAwMDAgICAgICAgICAgICAgIEBAQEBAQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQEBAQCAgICAgICAgIJCQkJAgECAgICAgICAgMCAgICAgICAgICAgIDAwMDAwMDAgICAgICAgICAgICAgQEBAQEBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQEBAQEAgICAgICBAQJCQICAgICAgICAgIDAwICAgICAgICAgIDAwMDAwEBAgICAgICAgICAgIEBAQEBAQEBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQEBAQEBAICAgQEBgEBAgICAgICAwMDAwMDAgICAgICAgIDAwMDAwEBAQECAgICAgICBAQEBAQEBAQEBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQEBAQEBAQCBgYCAQICAgICAwMDAwMDAwMCAgICAgIDAwICAgIBAQEBAgICAgQEBAQEBAQEBAQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQEBAQEBAQEBAECAgICAwMDAwMDAwMDAwMDAwMDAwICAgICAgEBAQQEBAQEBAQEBAQEBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQDAwMDAwMDAwMDAwMDAwMCAgIEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==");
-  var NAV = fromBase64("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAYCAgYEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBgYGBgYCBgYGBgIBBgQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQCAQYBBgYGBgICAgICBgYGBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAYCAQICAgYGBgYCAgIBAgYGBgYEBAQAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAYCAQICAgYGBgYGAgICAgYCAQYGBAQEAAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEAQICAgICAgIGBgYGAgICAgICAQIGAQQEBAAAAAAAAAAAAAAAAAAAAAQEBAQFBQYBAQICAgICAgICBgYGAgICAgUCAgICAQIEBAQAAAAAAAAAAAAAAAAAAAQEBAYFBQEBAQECAQEBAQECAgICAgICAgYFAgICAgIGBAQAAAAAAAAAAAAAAAAABAQEAgIFBQICAQEBAQEBAQEGBgICAQECAgYFBQICAgICBgQEAAAAAAAAAAAAAAAEBAQEAgUFBQICAgECAgECAQYGBgYBAQICAQEGBgICAgICAgYEBAAAAAAAAAAAAAAEBAQBBgUFBQICAgECAgICAQYGBgYCAQICAgICAgEBAgICAgYEBAAAAAAAAAAAAAQEBAEBAQYGBgICAgICAgIBAQYGBgYGAgkCAgECAgEBAgICAgIGBAQAAAAAAAAAAAQEBAIBAQIBAQEBAgECAgECAQIGAgYBAgICAgECBAEBAgICAQIGBAQAAAAAAAAAAAQEAgEBAQEBAQECAgECAgICAgEBAQICAgICAgECAgECAgIBAgIGBgQAAAAAAAAABAQEAgIBAQECAgICAgICAgICAgIBAgICAgICAgICAgICAgIBAgICBgQEAAAAAAAABAQCAgIBAQICAgUFBQICAQICAgICAgICAgICAgICBQECAQEBAgIBAQQEAAAAAAAABAQCAgICAQEBAgEBAgICAQICAgIDAwMCAgICAgIBAQECAQEBAgIBAgQEAAAAAAAABAICAgICAgEBAgICAgICAgICAwMCAgMDAwIBAQIBAgICAQECAgEBAgQEAAAAAAAABAICAgICAgECAgICAgICAgICAwICAgIDAwIBAQIBAQICAQECAgECAgQEAAAAAAAABAIBAgICAgICAgICAgICAgICAgICAgICAwMCAgICAgICAgICAQICAgIEAAAAAAAABAIBAgIBAgECAgICAgICAgICAgICAgICAwMCAgIBAgICAQECAQICAgIEAAAAAAAABAIBAgICAQIFAgICAgICAgICAwICAgIDAwICAgICAgECAQEBAQICAgIEAAAAAAAABAIBAQICAQICAgICAgIDAgICAgMCAgMDAwIBAgICAQEBAQEBAQICAgIEAAAAAAAABAQBAQECAgIFAgICAQMDAwMCAgMDAwMDAgIBBQECBQIBAgEBAQICAgQEAAAAAAAABAQBAQEBAQYFBQICAgMDAwMDAwMDAgICAgICAgICAgICAgEBAgICAQQEAAAAAAAABAQBAgEBAQYGBgUFBQMDAwMDAwMCAgICAgICAgEFBQICAQEBAgIBAQQEAAAAAAAAAAQCAgIBAQEJBgYFBQIDAwMDAwMCAgICAgICAgECAQEBAQECAgEBAgQAAAAAAAAAAAQEAgIBAQIBAQYCAgICAgIDAwMDAgICAgICAgICAgIBAQECAgICBAQAAAAAAAAAAAQEAgIBAQEBAQECAgICAgIDAwMDAgICAgQCAQICAgICAgICAgICBAQAAAAAAAAAAAAEBAICAQIBAQECAgICAgIDAwMCAgICAgICAgICAgUFAgICAgIEBAAAAAAAAAAAAAAEBAICAQICAQIBAQICAgIDAwMCAgICAgICAgICAgICAgICAgIEBAAAAAAAAAAAAAAABAQCAQECAgICAgECAgICAwMDAgICAgICAgECAgICAgEBAgQEAAAAAAAAAAAAAAAAAAQEAQEBAgIBAgECAgICAwMDAgICAgICAgICAgICAgIGBAQAAAAAAAAAAAAAAAAAAAQEBAICAgICAgEBAgECAgMDAwICAgICAgICAgIBAgEEBAQAAAAAAAAAAAAAAAAAAAAEBAQBAQICAgECAgECAgIDAwICAgICAgICAgIBAgQEBAAAAAAAAAAAAAAAAAAAAAAABAQEAgICAgIBAgIBAgIDAwMDAgICAgIBAQEBBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAICAgIBAQICAgICAgICAgICAgICAgIEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEAgICAQECAgICAgICAwMCAgICBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEBAQCAgkCAgICAgIDAwICAgQEBAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAMDAwICBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
-  var OBSTACLE_BOXES = [
-    {
-      "kind": "tronco",
-      "minX": -1.5,
-      "maxX": -0.75,
-      "minZ": -15,
-      "maxZ": -11.25
-    },
-    {
-      "kind": "tronco",
-      "minX": 0.75,
-      "maxX": 1.5,
-      "minZ": -15,
-      "maxZ": -13.5
-    },
-    {
-      "kind": "tronco",
-      "minX": -4.5,
-      "maxX": -1.5,
-      "minZ": -14.25,
-      "maxZ": -12.75
-    },
-    {
-      "kind": "tronco",
-      "minX": 0,
-      "maxX": 0.75,
-      "minZ": -14.25,
-      "maxZ": -9.75
-    },
-    {
-      "kind": "tronco",
-      "minX": 1.5,
-      "maxX": 3,
-      "minZ": -14.25,
-      "maxZ": -13.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": 3.75,
-      "maxX": 5.25,
-      "minZ": -14.25,
-      "maxZ": -13.5
-    },
-    {
-      "kind": "tronco",
-      "minX": -0.75,
-      "maxX": 0,
-      "minZ": -13.5,
-      "maxZ": -10.5
-    },
-    {
-      "kind": "tronco",
-      "minX": 4.5,
-      "maxX": 6.75,
-      "minZ": -13.5,
-      "maxZ": -12.75
-    },
-    {
-      "kind": "tronco",
-      "minX": -6,
-      "maxX": -5.25,
-      "minZ": -12.75,
-      "maxZ": -11.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": -4.5,
-      "maxX": -3.75,
-      "minZ": -12.75,
-      "maxZ": -11.25
-    },
-    {
-      "kind": "tronco",
-      "minX": 0.75,
-      "maxX": 1.5,
-      "minZ": -12.75,
-      "maxZ": -9.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": 3.75,
-      "maxX": 4.5,
-      "minZ": -12.75,
-      "maxZ": -12
-    },
-    {
-      "kind": "tronco",
-      "minX": 5.25,
-      "maxX": 8.25,
-      "minZ": -12.75,
-      "maxZ": -12
-    },
-    {
-      "kind": "tronco",
-      "minX": 1.5,
-      "maxX": 2.25,
-      "minZ": -12,
-      "maxZ": -9.75
-    },
-    {
-      "kind": "tronco",
-      "minX": 5.25,
-      "maxX": 6,
-      "minZ": -12,
-      "maxZ": -11.25
-    },
-    {
-      "kind": "tronco",
-      "minX": 6.75,
-      "maxX": 9,
-      "minZ": -12,
-      "maxZ": -11.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": -6.75,
-      "maxX": -6,
-      "minZ": -11.25,
-      "maxZ": -8.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": 6.75,
-      "maxX": 7.5,
-      "minZ": -11.25,
-      "maxZ": -10.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": 8.25,
-      "maxX": 9.75,
-      "minZ": -11.25,
-      "maxZ": -10.5
-    },
-    {
-      "kind": "pedra",
-      "minX": -9.75,
-      "maxX": -6.75,
-      "minZ": -10.5,
-      "maxZ": -9
-    },
-    {
-      "kind": "tronco",
-      "minX": 5.25,
-      "maxX": 6,
-      "minZ": -10.5,
-      "maxZ": -7.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": 9,
-      "maxX": 9.75,
-      "minZ": -10.5,
-      "maxZ": -9.75
-    },
-    {
-      "kind": "tronco",
-      "minX": -10.5,
-      "maxX": -9.75,
-      "minZ": -9.75,
-      "maxZ": -9
-    },
-    {
-      "kind": "folhagem",
-      "minX": -6,
-      "maxX": -5.25,
-      "minZ": -9.75,
-      "maxZ": -6.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": -4.5,
-      "maxX": -0.75,
-      "minZ": -9.75,
-      "maxZ": -8.25
-    },
-    {
-      "kind": "pedra",
-      "minX": 6,
-      "maxX": 6.75,
-      "minZ": -9.75,
-      "maxZ": -7.5
-    },
-    {
-      "kind": "tronco",
-      "minX": 10.5,
-      "maxX": 11.25,
-      "minZ": -9.75,
-      "maxZ": -9
-    },
-    {
-      "kind": "pedra",
-      "minX": -9.75,
-      "maxX": -8.25,
-      "minZ": -9,
-      "maxZ": -4.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": -5.25,
-      "maxX": -4.5,
-      "minZ": -9,
-      "maxZ": -8.25
-    },
-    {
-      "kind": "tronco",
-      "minX": -0.75,
-      "maxX": 0.75,
-      "minZ": -9,
-      "maxZ": -6
-    },
-    {
-      "kind": "folhagem",
-      "minX": 2.25,
-      "maxX": 3.75,
-      "minZ": -9,
-      "maxZ": -8.25
-    },
-    {
-      "kind": "pedra",
-      "minX": 6.75,
-      "maxX": 7.5,
-      "minZ": -9,
-      "maxZ": -7.5
-    },
-    {
-      "kind": "tronco",
-      "minX": 11.25,
-      "maxX": 12,
-      "minZ": -9,
-      "maxZ": -8.25
-    },
-    {
-      "kind": "pedra",
-      "minX": -10.5,
-      "maxX": -9.75,
-      "minZ": -8.25,
-      "maxZ": -6
-    },
-    {
-      "kind": "folhagem",
-      "minX": -3.75,
-      "maxX": -3,
-      "minZ": -8.25,
-      "maxZ": -7.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": -2.25,
-      "maxX": -0.75,
-      "minZ": -8.25,
-      "maxZ": -6
-    },
-    {
-      "kind": "folhagem",
-      "minX": 0.75,
-      "maxX": 3,
-      "minZ": -8.25,
-      "maxZ": -7.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": 4.5,
-      "maxX": 5.25,
-      "minZ": -8.25,
-      "maxZ": -7.5
-    },
-    {
-      "kind": "tronco",
-      "minX": 12,
-      "maxX": 12.75,
-      "minZ": -8.25,
-      "maxZ": -6.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": -12,
-      "maxX": -10.5,
-      "minZ": -7.5,
-      "maxZ": -3
-    },
-    {
-      "kind": "tronco",
-      "minX": 0.75,
-      "maxX": 1.5,
-      "minZ": -7.5,
-      "maxZ": -5.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": 2.25,
-      "maxX": 3,
-      "minZ": -7.5,
-      "maxZ": -6.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": 7.5,
-      "maxX": 9,
-      "minZ": -7.5,
-      "maxZ": -5.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": -12.75,
-      "maxX": -12,
-      "minZ": -6.75,
-      "maxZ": -6
-    },
-    {
-      "kind": "folhagem",
-      "minX": -3,
-      "maxX": -2.25,
-      "minZ": -6.75,
-      "maxZ": -6
-    },
-    {
-      "kind": "folhagem",
-      "minX": 1.5,
-      "maxX": 2.25,
-      "minZ": -6.75,
-      "maxZ": -5.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": 5.25,
-      "maxX": 6,
-      "minZ": -6.75,
-      "maxZ": -4.5
-    },
-    {
-      "kind": "tronco",
-      "minX": 12.75,
-      "maxX": 13.5,
-      "minZ": -6.75,
-      "maxZ": -4.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": -8.25,
-      "maxX": -6.75,
-      "minZ": -6,
-      "maxZ": -5.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": -6,
-      "maxX": -5.25,
-      "minZ": -6,
-      "maxZ": -4.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": -3.75,
-      "maxX": -3,
-      "minZ": -6,
-      "maxZ": -5.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": -2.25,
-      "maxX": -1.5,
-      "minZ": -6,
-      "maxZ": -5.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": -0.75,
-      "maxX": 0,
-      "minZ": -6,
-      "maxZ": -3.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": 11.25,
-      "maxX": 12,
-      "minZ": -6,
-      "maxZ": -5.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": -12.75,
-      "maxX": -12,
-      "minZ": -5.25,
-      "maxZ": -4.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": -10.5,
-      "maxX": -9.75,
-      "minZ": -5.25,
-      "maxZ": -3.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": -8.25,
-      "maxX": -7.5,
-      "minZ": -5.25,
-      "maxZ": -4.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": -1.5,
-      "maxX": -0.75,
-      "minZ": -5.25,
-      "maxZ": -4.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": 0,
-      "maxX": 0.75,
-      "minZ": -5.25,
-      "maxZ": -4.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": 7.5,
-      "maxX": 8.25,
-      "minZ": -5.25,
-      "maxZ": -4.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": 10.5,
-      "maxX": 11.25,
-      "minZ": -5.25,
-      "maxZ": -2.25
-    },
-    {
-      "kind": "tronco",
-      "minX": 13.5,
-      "maxX": 14.25,
-      "minZ": -5.25,
-      "maxZ": -3
-    },
-    {
-      "kind": "pedra",
-      "minX": -8.25,
-      "maxX": -6,
-      "minZ": -3.75,
-      "maxZ": -3
-    },
-    {
-      "kind": "folhagem",
-      "minX": -4.5,
-      "maxX": -3.75,
-      "minZ": -3.75,
-      "maxZ": -2.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": 6.75,
-      "maxX": 8.25,
-      "minZ": -3.75,
-      "maxZ": -2.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": 9,
-      "maxX": 10.5,
-      "minZ": -3.75,
-      "maxZ": -0.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": 12.75,
-      "maxX": 13.5,
-      "minZ": -3.75,
-      "maxZ": -1.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": -11.25,
-      "maxX": -9,
-      "minZ": -3,
-      "maxZ": -2.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": -8.25,
-      "maxX": -6.75,
-      "minZ": -3,
-      "maxZ": -2.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": 6,
-      "maxX": 6.75,
-      "minZ": -3,
-      "maxZ": -0.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": -10.5,
-      "maxX": -9,
-      "minZ": -2.25,
-      "maxZ": -1.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": 3.75,
-      "maxX": 5.25,
-      "minZ": -2.25,
-      "maxZ": -0.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": 12,
-      "maxX": 12.75,
-      "minZ": -2.25,
-      "maxZ": -0.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": -10.5,
-      "maxX": -9.75,
-      "minZ": -1.5,
-      "maxZ": -0.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": 6.75,
-      "maxX": 7.5,
-      "minZ": -1.5,
-      "maxZ": -0.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": -14.25,
-      "maxX": -13.5,
-      "minZ": -0.75,
-      "maxZ": 4.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": 11.25,
-      "maxX": 12,
-      "minZ": -0.75,
-      "maxZ": 3
-    },
-    {
-      "kind": "folhagem",
-      "minX": -12,
-      "maxX": -11.25,
-      "minZ": 0,
-      "maxZ": 0.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": -10.5,
-      "maxX": -9.75,
-      "minZ": 0,
-      "maxZ": 0.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": 6,
-      "maxX": 6.75,
-      "minZ": 0,
-      "maxZ": 0.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": 9,
-      "maxX": 10.5,
-      "minZ": 0,
-      "maxZ": 2.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": -11.25,
-      "maxX": -10.5,
-      "minZ": 0.75,
-      "maxZ": 2.25
-    },
-    {
-      "kind": "pedra",
-      "minX": -9.75,
-      "maxX": -9,
-      "minZ": 0.75,
-      "maxZ": 1.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": 7.5,
-      "maxX": 8.25,
-      "minZ": 0.75,
-      "maxZ": 2.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": 10.5,
-      "maxX": 11.25,
-      "minZ": 0.75,
-      "maxZ": 4.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": -13.5,
-      "maxX": -12.75,
-      "minZ": 1.5,
-      "maxZ": 3.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": 3.75,
-      "maxX": 4.5,
-      "minZ": 1.5,
-      "maxZ": 3
-    },
-    {
-      "kind": "folhagem",
-      "minX": 6.75,
-      "maxX": 7.5,
-      "minZ": 1.5,
-      "maxZ": 3
-    },
-    {
-      "kind": "folhagem",
-      "minX": 8.25,
-      "maxX": 9,
-      "minZ": 1.5,
-      "maxZ": 3
-    },
-    {
-      "kind": "folhagem",
-      "minX": -12.75,
-      "maxX": -12,
-      "minZ": 2.25,
-      "maxZ": 4.5
-    },
-    {
-      "kind": "pedra",
-      "minX": -9.75,
-      "maxX": -9,
-      "minZ": 2.25,
-      "maxZ": 4.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": -6.75,
-      "maxX": -6,
-      "minZ": 2.25,
-      "maxZ": 3
-    },
-    {
-      "kind": "folhagem",
-      "minX": 4.5,
-      "maxX": 6,
-      "minZ": 2.25,
-      "maxZ": 3
-    },
-    {
-      "kind": "folhagem",
-      "minX": 9.75,
-      "maxX": 10.5,
-      "minZ": 2.25,
-      "maxZ": 6
-    },
-    {
-      "kind": "folhagem",
-      "minX": -12,
-      "maxX": -9.75,
-      "minZ": 3,
-      "maxZ": 5.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": -9,
-      "maxX": -8.25,
-      "minZ": 3,
-      "maxZ": 8.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": 13.5,
-      "maxX": 14.25,
-      "minZ": 3,
-      "maxZ": 4.5
-    },
-    {
-      "kind": "pedra",
-      "minX": -8.25,
-      "maxX": -6,
-      "minZ": 3.75,
-      "maxZ": 5.25
-    },
-    {
-      "kind": "pedra",
-      "minX": 5.25,
-      "maxX": 7.5,
-      "minZ": 3.75,
-      "maxZ": 4.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": 9,
-      "maxX": 9.75,
-      "minZ": 3.75,
-      "maxZ": 6
-    },
-    {
-      "kind": "folhagem",
-      "minX": 12.75,
-      "maxX": 13.5,
-      "minZ": 3.75,
-      "maxZ": 5.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": 5.25,
-      "maxX": 6,
-      "minZ": 4.5,
-      "maxZ": 5.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": 6.75,
-      "maxX": 9,
-      "minZ": 4.5,
-      "maxZ": 5.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": 12,
-      "maxX": 12.75,
-      "minZ": 4.5,
-      "maxZ": 5.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": -12,
-      "maxX": -10.5,
-      "minZ": 5.25,
-      "maxZ": 6.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": -9.75,
-      "maxX": -9,
-      "minZ": 5.25,
-      "maxZ": 7.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": -8.25,
-      "maxX": -7.5,
-      "minZ": 5.25,
-      "maxZ": 7.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": 8.25,
-      "maxX": 9,
-      "minZ": 5.25,
-      "maxZ": 6
-    },
-    {
-      "kind": "folhagem",
-      "minX": -10.5,
-      "maxX": -9.75,
-      "minZ": 6,
-      "maxZ": 6.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": 4.5,
-      "maxX": 5.25,
-      "minZ": 6,
-      "maxZ": 6.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": -11.25,
-      "maxX": -10.5,
-      "minZ": 6.75,
-      "maxZ": 9.75
-    },
-    {
-      "kind": "pedra",
-      "minX": 7.5,
-      "maxX": 9,
-      "minZ": 6.75,
-      "maxZ": 7.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": -7.5,
-      "maxX": -6,
-      "minZ": 7.5,
-      "maxZ": 8.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": -10.5,
-      "maxX": -9.75,
-      "minZ": 8.25,
-      "maxZ": 9.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": -6,
-      "maxX": -5.25,
-      "minZ": 8.25,
-      "maxZ": 11.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": 5.25,
-      "maxX": 6,
-      "minZ": 8.25,
-      "maxZ": 9
-    },
-    {
-      "kind": "folhagem",
-      "minX": 9.75,
-      "maxX": 11.25,
-      "minZ": 8.25,
-      "maxZ": 9
-    },
-    {
-      "kind": "folhagem",
-      "minX": -9.75,
-      "maxX": -9,
-      "minZ": 9,
-      "maxZ": 9.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": -7.5,
-      "maxX": -6.75,
-      "minZ": 9,
-      "maxZ": 9.75
-    },
-    {
-      "kind": "tronco",
-      "minX": 10.5,
-      "maxX": 11.25,
-      "minZ": 9,
-      "maxZ": 9.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": -5.25,
-      "maxX": -4.5,
-      "minZ": 9.75,
-      "maxZ": 10.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": -3.75,
-      "maxX": -3,
-      "minZ": 9.75,
-      "maxZ": 11.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": 8.25,
-      "maxX": 9,
-      "minZ": 9.75,
-      "maxZ": 12
-    },
-    {
-      "kind": "folhagem",
-      "minX": 9.75,
-      "maxX": 10.5,
-      "minZ": 9.75,
-      "maxZ": 10.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": -9.75,
-      "maxX": -8.25,
-      "minZ": 10.5,
-      "maxZ": 11.25
-    },
-    {
-      "kind": "folhagem",
-      "minX": -5.25,
-      "maxX": -4.5,
-      "minZ": 11.25,
-      "maxZ": 12.75
-    },
-    {
-      "kind": "folhagem",
-      "minX": -3,
-      "maxX": -2.25,
-      "minZ": 11.25,
-      "maxZ": 12
-    },
-    {
-      "kind": "folhagem",
-      "minX": 6,
-      "maxX": 8.25,
-      "minZ": 11.25,
-      "maxZ": 12
-    },
-    {
-      "kind": "folhagem",
-      "minX": -4.5,
-      "maxX": -3.75,
-      "minZ": 12,
-      "maxZ": 13.5
-    },
-    {
-      "kind": "folhagem",
-      "minX": -3.75,
-      "maxX": -3,
-      "minZ": 12.75,
-      "maxZ": 13.5
-    }
-  ];
-
-  // src/levels/floresta.js
-  var COLORS = {
-    MATA: "#182227",
-    FOLHAGEM: "#39614c",
-    GRAMA: "#659f48",
-    TRILHA: "#e9cd63",
-    VERMELHO: "#873a36",
-    PEDRA: "#997e63",
-    TRONCO: "#5a3f30",
-    NEVOA: "#85ac9a",
-    OSSO: "#d8cfb2",
-    LARANJA: "#e79d5f"
-  };
-  var GROUND_BOUNDS = RING_INNER - 0.45;
-  var COLLIDER_Y = { folhagem: 3.3, pedra: 1.9, tronco: 2.6 };
-  function makeGroundTexture() {
-    const c = document.createElement("canvas");
-    c.width = c.height = MASK_SIZE;
-    const g = c.getContext("2d");
-    g.imageSmoothingEnabled = false;
-    const rng = mulberry32(15934);
-    for (let r = 0; r < MASK_SIZE; r++) for (let col = 0; col < MASK_SIZE; col++) {
-      const key = CLASS_ORDER[MASK[r * MASK_SIZE + col]];
-      g.fillStyle = COLORS[key] || "#3f4a42";
-      g.fillRect(col, r, 1, 1);
-      if ((key === "GRAMA" || key === "TRILHA" || key === "MATA") && rng() < 0.35) {
-        g.fillStyle = key === "TRILHA" ? "rgba(126,96,35,0.16)" : key === "MATA" ? "rgba(110,145,130,0.12)" : "rgba(20,45,25,0.16)";
-        g.fillRect(col, r, 1, 1);
-      }
-    }
-    const tex = new CanvasTexture(c);
-    tex.colorSpace = SRGBColorSpace;
-    tex.magFilter = NearestFilter;
-    tex.minFilter = NearestFilter;
-    tex.wrapS = tex.wrapT = ClampToEdgeWrapping;
-    return tex;
-  }
-  function makeMistTexture() {
-    const c = document.createElement("canvas");
-    c.width = c.height = 64;
-    const g = c.getContext("2d");
-    const grad = g.createRadialGradient(32, 32, 3, 32, 32, 32);
-    grad.addColorStop(0, "rgba(232,244,235,0.9)");
-    grad.addColorStop(0.5, "rgba(220,238,226,0.38)");
-    grad.addColorStop(1, "rgba(220,238,226,0)");
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 64, 64);
-    const tex = new CanvasTexture(c);
-    tex.colorSpace = SRGBColorSpace;
-    return tex;
-  }
-  function createFlorestaLevel() {
-    const group = new Group();
-    group.name = "fase-floresta";
-    const rng = mulberry32(4132439);
-    const sky = new Mesh(
-      new SphereGeometry(150, 20, 10),
-      new MeshBasicMaterial({ color: 10469040, side: BackSide, fog: false, depthWrite: false })
-    );
-    sky.renderOrder = -10;
-    group.add(sky);
-    const outerGround = new Mesh(
-      new CircleGeometry(75, 64),
-      new MeshStandardMaterial({ color: 1978665, roughness: 1 })
-    );
-    outerGround.rotation.x = -Math.PI / 2;
-    outerGround.position.y = FLOOR_Y - 0.07;
-    group.add(outerGround);
-    const ground = new Mesh(
-      new CircleGeometry(RING_OUTER + 0.02, 128),
-      new MeshStandardMaterial({ map: makeGroundTexture(), roughness: 1, metalness: 0 })
-    );
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = FLOOR_Y;
-    group.add(ground);
-    const ringRed = 12932939;
-    const ringTop = new Mesh(
-      new RingGeometry(RING_INNER, RING_OUTER, 128, 1),
-      new MeshStandardMaterial({ color: ringRed, roughness: 0.95, side: DoubleSide })
-    );
-    ringTop.rotation.x = -Math.PI / 2;
-    ringTop.position.y = FLOOR_Y + 0.05;
-    group.add(ringTop);
-    const ringWallMat = new MeshStandardMaterial({ color: 9124662, roughness: 0.95, side: DoubleSide });
-    const ringInnerWall = new Mesh(new CylinderGeometry(RING_INNER, RING_INNER, 0.9, 128, 1, true), ringWallMat);
-    ringInnerWall.position.y = FLOOR_Y + 0.45;
-    group.add(ringInnerWall);
-    const ringOuterWall = new Mesh(new CylinderGeometry(RING_OUTER, RING_OUTER, 0.9, 128, 1, true), ringWallMat);
-    ringOuterWall.position.y = FLOOR_Y + 0.45;
-    group.add(ringOuterWall);
-    const ringCap = new Mesh(new RingGeometry(RING_INNER, RING_OUTER, 128, 1), ringTop.material);
-    ringCap.rotation.x = -Math.PI / 2;
-    ringCap.position.y = FLOOR_Y + 0.9;
-    group.add(ringCap);
-    const coneGeo = new ConeGeometry(1, 1, 7, 1);
-    const trunkGeo = new CylinderGeometry(0.085, 0.13, 0.9, 6);
-    const trunkMat = new MeshStandardMaterial({ color: 4140583, roughness: 1 });
-    const foliageMats = [
-      new MeshStandardMaterial({ color: 2904387, roughness: 1, flatShading: true }),
-      new MeshStandardMaterial({ color: 3497547, roughness: 1, flatShading: true }),
-      new MeshStandardMaterial({ color: 4090451, roughness: 1, flatShading: true }),
-      new MeshStandardMaterial({ color: 2705469, roughness: 1, flatShading: true })
-    ];
-    const addPine = (x, z, s, dark = false) => {
-      const tree = new Group();
-      tree.position.set(x, FLOOR_Y, z);
-      tree.rotation.y = rng() * Math.PI * 2;
-      const trunk = new Mesh(trunkGeo, trunkMat);
-      trunk.scale.set(s, s, s);
-      trunk.position.y = 0.45 * s;
-      tree.add(trunk);
-      const tiers = [[0.58, 1.12, 0.52], [0.45, 1, 0.96], [0.31, 0.82, 1.39]];
-      tiers.forEach(([radius, h, base], i) => {
-        const mesh = new Mesh(coneGeo, foliageMats[Math.min(foliageMats.length - 1, (dark ? 0 : i) + (i === 0 ? 0 : 1))]);
-        mesh.scale.set(radius * s, h * s, radius * s);
-        mesh.position.y = (base + h * 0.5) * s;
-        mesh.rotation.y = rng() * 0.5;
-        tree.add(mesh);
-      });
-      group.add(tree);
-    };
-    const rockGeo = new DodecahedronGeometry(1, 0);
-    const rockMats = [
-      new MeshStandardMaterial({ color: 8288878, roughness: 1, flatShading: true }),
-      new MeshStandardMaterial({ color: 7175024, roughness: 1, flatShading: true }),
-      new MeshStandardMaterial({ color: 9208176, roughness: 1, flatShading: true })
-    ];
-    const addRock = (x, z, s) => {
-      const rock = new Mesh(rockGeo, rockMats[Math.floor(rng() * rockMats.length)]);
-      rock.position.set(x, FLOOR_Y + s * 0.48, z);
-      rock.scale.set(s * (0.85 + rng() * 0.3), s * (0.55 + rng() * 0.25), s * (0.85 + rng() * 0.3));
-      rock.rotation.set(rng() * 0.5, rng() * 6, rng() * 0.3);
-      group.add(rock);
-    };
-    const stumpGeo = new CylinderGeometry(0.14, 0.2, 1, 7);
-    const stumpMat = new MeshStandardMaterial({ color: 4797997, roughness: 1 });
-    const stumpTopMat = new MeshStandardMaterial({ color: 8020038, roughness: 1 });
-    const addStump = (x, z, s) => {
-      const stump = new Mesh(stumpGeo, stumpMat);
-      const h = 0.9 + rng() * 0.9;
-      stump.position.set(x, FLOOR_Y + h * 0.5, z);
-      stump.scale.set(s, h, s);
-      stump.rotation.y = rng() * 6;
-      group.add(stump);
-      const cap = new Mesh(new CircleGeometry(0.15 * s, 7), stumpTopMat);
-      cap.rotation.x = -Math.PI / 2;
-      cap.position.set(x, FLOOR_Y + h + 2e-3, z);
-      group.add(cap);
-    };
-    const scatter = (box, count) => {
-      const w = box.maxX - box.minX, d = box.maxZ - box.minZ;
-      const cols = Math.max(1, Math.ceil(Math.sqrt(count * w / Math.max(0.1, d))));
-      const rows = Math.max(1, Math.ceil(count / cols));
-      const pts = [];
-      for (let i = 0; i < count; i++) {
-        const cc = i % cols, rr = Math.floor(i / cols);
-        pts.push({
-          x: box.minX + (cc + 0.5) * w / cols + (rng() - 0.5) * 0.12,
-          z: box.minZ + (rr + 0.5) * d / rows + (rng() - 0.5) * 0.12
-        });
-      }
-      return pts;
-    };
-    for (const box of OBSTACLE_BOXES) {
-      const area = (box.maxX - box.minX) / 0.75 * ((box.maxZ - box.minZ) / 0.75);
-      if (box.kind === "folhagem") {
-        const count = Math.max(1, Math.round(area / 2.3));
-        for (const p of scatter(box, count)) addPine(p.x, p.z, 0.58 + rng() * 0.34, true);
-      } else if (box.kind === "pedra") {
-        const count = Math.max(1, Math.round(area / 2.6));
-        for (const p of scatter(box, count)) addRock(p.x, p.z, 0.38 + rng() * 0.34);
-      } else {
-        const count = Math.max(1, Math.round(area / 2.6));
-        for (const p of scatter(box, count)) addStump(p.x, p.z, 0.8 + rng() * 0.5);
-      }
-    }
-    for (let i = 0; i < 34; i++) {
-      const ang = i / 34 * Math.PI * 2 + (rng() - 0.5) * 0.18;
-      const rad = 19.5 + rng() * 7;
-      addPine(Math.cos(ang) * rad, Math.sin(ang) * rad, 1.25 + rng() * 0.8, true);
-    }
-    const sporePositions = [];
-    const sporeBase = [];
-    for (let i = 0; i < 80; i++) {
-      const a = rng() * Math.PI * 2, rr = Math.sqrt(rng()) * 14.2;
-      const x = Math.cos(a) * rr, z = Math.sin(a) * rr, y = FLOOR_Y + 0.35 + rng() * 3.8;
-      sporeBase.push({ x, y, z, phase: rng() * Math.PI * 2, speed: 0.16 + rng() * 0.3 });
-      sporePositions.push(x, y, z);
-    }
-    const sporeGeo = new BufferGeometry();
-    sporeGeo.setAttribute("position", new Float32BufferAttribute(sporePositions, 3));
-    const spores = new Points(sporeGeo, new PointsMaterial({
-      color: 14018499,
-      size: 0.055,
-      sizeAttenuation: true,
-      transparent: true,
-      opacity: 0.42,
-      depthWrite: false
-    }));
-    spores.frustumCulled = false;
-    group.add(spores);
-    const mistTex = makeMistTexture();
-    const mists = [];
-    for (let i = 0; i < 6; i++) {
-      const a = i / 6 * Math.PI * 2 + 0.4;
-      const rr = 5 + i % 3 * 2.3;
-      const sprite = new Sprite(new SpriteMaterial({
-        map: mistTex,
-        color: 14478562,
-        transparent: true,
-        opacity: 0.1 + i % 2 * 0.035,
-        depthWrite: false,
-        fog: false
-      }));
-      sprite.position.set(Math.cos(a) * rr, FLOOR_Y + 1.15, Math.sin(a) * rr);
-      sprite.scale.set(8.5, 3.4, 1);
-      sprite.userData.phase = i * 1.3;
-      group.add(sprite);
-      mists.push(sprite);
-    }
-    group.add(new HemisphereLight(14676454, 3033148, 1.55));
-    const sun = new DirectionalLight(15792350, 3.6);
-    sun.position.set(-12, FLOOR_Y + 23, -8);
-    sun.target.position.set(0, FLOOR_Y, 0);
-    group.add(sun, sun.target);
-    const fill = new PointLight(13033163, 28, 42, 2);
-    fill.position.set(0, FLOOR_Y + 7, 0);
-    group.add(fill);
-    const colliders = OBSTACLE_BOXES.map((b) => ({
-      kind: "box",
-      obstacleKind: b.kind,
-      minX: b.minX,
-      maxX: b.maxX,
-      minZ: b.minZ,
-      maxZ: b.maxZ,
-      y0: FLOOR_Y,
-      y1: FLOOR_Y + (COLLIDER_Y[b.kind] || 3)
-    }));
-    const level = createLevelRuntime({
-      id: "floresta",
-      index: 2,
-      name: "Floresta",
-      floorY: FLOOR_Y,
-      ceilingY: Infinity,
-      spawn: { x: ENTRY.x, y: FLOOR_Y, z: ENTRY.z, yaw: Math.PI },
-      exit: null,
-      root: group,
-      atmosphere: { fog: { color: 9548451, near: 14, far: 42 } },
-      colliders,
-      surfaces: [],
+      surfaces,
       targets: [],
-      gates: [],
-      locks: [],
-      posts: POSTS,
-      bounds: createCircularBounds(GROUND_BOUNDS),
-      groundAt: () => FLOOR_Y,
-      surfaceAt: () => FLOOR_Y,
-      terrainAt: () => FLOOR_Y,
+      bounds,
+      groundAt: () => 0,
+      surfaceAt: () => 0,
+      terrainAt: () => 0,
       waterAt: () => 0,
       onArrowHit: null,
       interact: null,
+      debugPoints,
+      counts: {
+        buildings: specs.length + 1,
+        // + torre
+        enterable: enterables.length,
+        enemies: spawns.length,
+        colliders: colliders.length,
+        surfaces: surfaces.length,
+        bridges: bridgePoints.length,
+        pointLights: pointLights.length,
+        windows: windowsLit.length + windowsDark.length
+      },
       update(dt, time) {
-        const pos = sporeGeo.attributes.position;
-        for (let i = 0; i < sporeBase.length; i++) {
-          const s = sporeBase[i];
-          pos.setY(i, s.y + Math.sin(time * s.speed + s.phase) * 0.22);
-          pos.setX(i, s.x + Math.sin(time * s.speed * 0.35 + s.phase) * 0.12);
+        pointLights.forEach((l, i) => {
+          l.intensity = 26 * (0.86 + Math.sin(time * 6.1 + i * 2.4) * 0.09 + Math.sin(time * 11.3 + i) * 0.05);
+        });
+        lampGlows.forEach((g, i) => {
+          g.material.opacity = 0.68 + Math.sin(time * 5.3 + i * 1.7) * 0.1;
+        });
+        bell.rotation.z = Math.sin(time * 0.7) * 0.07;
+        const pos = dustGeo.attributes.position;
+        for (let i = 0; i < dustBase.length; i++) {
+          const d = dustBase[i];
+          pos.setY(i, d.y + Math.sin(time * 0.35 + d.ph) * 0.35);
+          pos.setX(i, d.x + Math.sin(time * 0.12 + d.ph) * 0.8);
         }
         pos.needsUpdate = true;
-        for (const m of mists) {
-          m.position.x += Math.sin(time * 0.12 + m.userData.phase) * dt * 0.12;
-          m.material.opacity = 0.09 + Math.sin(time * 0.35 + m.userData.phase) * 0.025;
-        }
+        void dt;
       },
       reset() {
       },
@@ -46471,7 +45412,6 @@ void main() {
         }
       }
     });
-    return level;
   }
 
   // src/levels/level-manager.js
@@ -46494,6 +45434,9 @@ void main() {
       const fog = level && level.atmosphere && level.atmosphere.fog;
       if (fog) shared.scene.fog = new Fog(fog.color, fog.near, fog.far);
       else shared.scene.fog = baseFog;
+      const post = level && level.atmosphere && level.atmosphere.post;
+      setPostFx(post || null);
+      setPs1FxIntensity(post || null);
     }
     function fade(opacity, animate = true) {
       if (!fadeEl) fadeEl = addFade();
@@ -46555,7 +45498,7 @@ void main() {
       state.campaign.completed = false;
       state.campaign.unlocked = {};
       state.campaign.flags = {};
-      const level = index === 0 ? createPoraoLevel() : index === 1 ? createCasaLevel() : createFlorestaLevel();
+      const level = createCidadeLevel();
       shared.scene.add(level.root);
       current = level;
       setActiveLevel(level);
@@ -47209,6 +46152,8 @@ void main() {
           cameraState.debugCam = null;
         },
         getLevel: () => getActiveLevel(),
+        supportHeightAt: (x, z, maxY) => supportHeightAt(x, z, maxY),
+        arrowHitsCharacter: (prev, next, pos, scaleY) => arrowHitsCharacter(prev, next, pos, scaleY),
         setLevel: (level) => setActiveLevel(level),
         visionStatus: (index) => enemyVisionStatus(enemies[index]),
         arrowStates: () => arrows.map((a) => ({ owner: a.owner, x: +a.mesh.position.x.toFixed(2), y: +a.mesh.position.y.toFixed(2), z: +a.mesh.position.z.toFixed(2), vx: +a.vel.x.toFixed(1), vy: +a.vel.y.toFixed(1), vz: +a.vel.z.toFixed(1), stuck: a.stuck })),
