@@ -126,6 +126,25 @@ function enemyCanSeePlayer(e) {
   return enemyVisionStatus(e).ok;
 }
 
+// Linha de visão pura (sem cone/alcance): usada depois do alerta para o
+// inimigo NÃO rastrear nem atirar através de paredes. A detecção inicial já
+// exigia LOS, mas o estado alertado mirava na posição exata do jogador e
+// disparava só por distância — era isso que vazava pela parede.
+export function enemyHasLineOfSight(e) {
+  const p = shared.player;
+  const eyeY = e.pos.y + 1.6;
+  const targetY = p.pos.y + (p.crouching ? 0.95 : 1.25);
+  const eye = new THREE.Vector3(e.pos.x, eyeY, e.pos.z);
+  const target = new THREE.Vector3(p.pos.x, targetY, p.pos.z);
+  if (firstSolidHitInfo(eye, target, false)) return false;
+  const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z;
+  for (let t = 0.12; t < 0.95; t += 0.1) {
+    const th = shared.level.terrainAt(e.pos.x + dx * t, e.pos.z + dz * t);
+    if (th + 0.18 > eyeY + (targetY - eyeY) * t) return false;
+  }
+  return true;
+}
+
 // ---- Debug de visão (F3) --------------------------------------------------
 let visionDebug = false;
 let visionDebugEl = null;
@@ -255,6 +274,9 @@ export class Archer {
     this.strafeTimer = 1.5;
     this.deathT = 0;
     this.alertMarkTimer = 0;
+    this.lastSeen = new THREE.Vector3();
+    this.lostTimer = 0;
+    this.seesPlayer = false;
     this.knock = new THREE.Vector2();
     this.bar = createHealthBar();
     shared.scene.add(this.bar.group);
@@ -285,6 +307,9 @@ export class Archer {
     this.deathTimeScale = 1.8;
     this.deathT = 0;
     this.knock.set(0, 0);
+    this.lostTimer = 0;
+    this.seesPlayer = false;
+    this.lastSeen.copy(this.home);
     this.yaw = this.anchored && this.homeYaw !== null ? this.homeYaw : Math.random() * Math.PI * 2;
     this.rig.root.visible = true;
     this.rig.root.position.copy(this.pos);
@@ -302,6 +327,8 @@ export class Archer {
   alert() {
     if (!this.alive || this.alerted) return;
     this.alerted = true;
+    this.lastSeen.copy(shared.player.pos);
+    this.lostTimer = 0;
     this.cooldown = 0.9 + Math.random() * 0.8;
     this.alertMark.visible = true;
     this.alertMarkTimer = 0.9;
@@ -322,6 +349,8 @@ export class Archer {
     this.flash = 0.6;
     this.stagger = 0.22;
     this.alerted = true;
+    this.lastSeen.copy(shared.player.pos);
+    this.lostTimer = 0;
     this.drawing = false;
     this.draw = 0;
     this.hitTimer = 0.42;
@@ -427,9 +456,37 @@ export class Archer {
         this.yaw = (this.homeYaw ?? this.yaw) + Math.sin(time * 0.45 + this.index * 1.3) * 0.55;
       }
     } else {
-      this.yaw = dampAngle(this.yaw, toPlayerYaw, 12, dt);
+      // Sem linha de visão (parede no meio): não rastreia a posição exata,
+      // não arma o arco e não atira. Vai até a última posição vista e,
+      // se não reencontrar, desiste e volta à patrulha.
+      this.seesPlayer = active && !shared.player.dead && enemyHasLineOfSight(this);
+      if (this.seesPlayer) {
+        this.lastSeen.copy(shared.player.pos);
+        this.lostTimer = 0;
+      } else {
+        this.lostTimer += dt;
+        if (this.drawing) { this.drawing = false; this.draw = 0; this.cooldown = Math.max(this.cooldown, 0.5); }
+        if (this.lostTimer > 6) {
+          this.alerted = false;
+          this.lostTimer = 0;
+          this.idleTimer = 0;
+        }
+      }
+      const tx = this.seesPlayer ? shared.player.pos.x : this.lastSeen.x;
+      const tz = this.seesPlayer ? shared.player.pos.z : this.lastSeen.z;
+      this.yaw = dampAngle(this.yaw, Math.atan2(tx - this.pos.x, tz - this.pos.z), 12, dt);
       const distHome = Math.hypot(this.pos.x - this.home.x, this.pos.z - this.home.z);
-      if (this.stagger > 0) {
+      if (!this.seesPlayer && this.alerted) {
+        const ldx = this.lastSeen.x - this.pos.x;
+        const ldz = this.lastSeen.z - this.pos.z;
+        const ld = Math.hypot(ldx, ldz);
+        if (ld > 1.4 && !this.anchored) {
+          moveX = ldx / ld;
+          moveZ = ldz / ld;
+          speed = 2.4;
+        }
+        this.cooldown = Math.max(0, this.cooldown - dt);
+      } else if (this.stagger > 0) {
         this.stagger -= dt;
       } else {
         if (this.drawing) {
@@ -463,7 +520,7 @@ export class Archer {
             moveZ = dx / (horiz || 1) * this.strafeDir;
             speed = 1.6;
           }
-          if (this.cooldown <= 0 && horiz < 19 && !shared.player.dead) {
+          if (this.cooldown <= 0 && horiz < 19 && !shared.player.dead && this.seesPlayer) {
             this.drawing = true;
             this.draw = 0;
             this.drawDuration = clamp(1.45 - horiz * 0.008, 1.0, 1.5) / this.aggression;
@@ -570,6 +627,13 @@ export class Archer {
   }
 
   fire() {
+    // Última trava: nunca dispara sem linha de visão livre.
+    if (!enemyHasLineOfSight(this)) {
+      this.drawing = false;
+      this.draw = 0;
+      this.cooldown = Math.max(this.cooldown, 0.5);
+      return;
+    }
     const dx = shared.player.pos.x - this.pos.x;
     const dz = shared.player.pos.z - this.pos.z;
     const horiz = Math.hypot(dx, dz);

@@ -6,7 +6,7 @@ import {
 } from './config.js';
 import { state, enemies, arrows, arrowPickups, shared, hooks } from './state.js';
 import { spawnBurst } from './particles.js';
-import { firstSolidHit } from './collision.js';
+import { firstSolidHit, firstSolidHitInfo } from './collision.js';
 import { hudState } from './hud.js';
 
 // ---- Flechas -------------------------------------------------------------
@@ -281,6 +281,11 @@ export function rayCharacterCapsules(origin, dir, pos, maxDist = 70) {
 
 export function computeAimDistance(origin, dir) {
   let best = 70;
+  // Parede/objeto sólido no centro da mira: a convergência tem que ser
+  // NELE. Sem isto, mirando numa parede a 5 m a flecha convergia a 70 m
+  // e cravava fora do centro da mira (bug reportado na cidade).
+  const solid = firstSolidHitInfo(origin, origin.clone().addScaledVector(dir, 70), true);
+  if (solid && solid.t * 70 > 1.2) best = solid.t * 70;
   for (let t = 2; t <= 70; t += 0.5) {
     const p = new THREE.Vector3().copy(origin).addScaledVector(dir, t);
     if (p.y <= shared.level.surfaceAt(p.x, p.z) + 0.05) {
@@ -476,6 +481,11 @@ export function releaseArrow() {
   shared.camera.getWorldDirection(aimDir);
   const dist = computeAimDistance(shared.camera.position, aimDir);
   const aimPoint = shared.camera.position.clone().addScaledVector(aimDir, dist);
+  // Compensa a queda da flecha: mira acima do ponto pelo quanto ela cai
+  // no caminho, para o impacto ser no centro da mira em qualquer carga
+  // (carga mínima a 20 m caía ~2,8 m abaixo do centro).
+  const flightTime = Math.min(origin.distanceTo(aimPoint), 45) / speed;
+  aimPoint.y += 0.5 * ARROW_GRAVITY * flightTime * flightTime;
   const dir = aimPoint.sub(origin).normalize();
   spawnArrow('player', origin, dir, speed, ARROW_GRAVITY, 50, null);
 }

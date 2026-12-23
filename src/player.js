@@ -13,37 +13,18 @@ import { addShake } from './camera.js';
 import { updateHearts, flashPortrait, vignetteFlash } from './hud.js';
 import { pushOutOfSolids } from './collision.js';
 
-// Halo quente que acompanha o jogador, no espírito de uma luz de Dark Souls.
-function makePlayerGlowTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d');
-  const grad = g.createRadialGradient(32, 32, 2, 32, 32, 32);
-  grad.addColorStop(0, 'rgba(255, 225, 175, 0.9)');
-  grad.addColorStop(0.35, 'rgba(255, 190, 110, 0.34)');
-  grad.addColorStop(1, 'rgba(255, 170, 80, 0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 64, 64);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
 
 export class Player {
   constructor() {
     this.rig = createArcher({ enemy: false });
     shared.scene.add(this.rig.root);
-    // Luz suave presa ao jogador para revelar um pouco os cantos escuros.
-    this.glowLight = new THREE.PointLight(0xffc78a, 8.5, 15, 2);
-    this.glowLight.position.set(0, 1.45, 0.25);
+    // Luz interna do jogador: NÃO é brilho no personagem (sem sprite, sem
+    // emissive) — é só um preenchimento suave no ambiente ao redor, na
+    // paleta azul-violeta da noite/cidade, não laranja. Fica à frente e
+    // acima para banhar chão/paredes, não as costas do modelo.
+    this.glowLight = new THREE.PointLight(0x8fa7ff, 5.5, 12, 2);
+    this.glowLight.position.set(0, 2.1, 0.9);
     this.rig.root.add(this.glowLight);
-    this.glowSprite = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: makePlayerGlowTexture(), color: 0xffc78a, transparent: true,
-      opacity: 0.17, depthWrite: false, blending: THREE.AdditiveBlending,
-    }));
-    this.glowSprite.position.set(0, 1.2, 0);
-    this.glowSprite.scale.set(3.8, 3.8, 1);
-    this.rig.root.add(this.glowSprite);
     this.pos = new THREE.Vector3();
     this.vel = new THREE.Vector3();
     this.velY = 0;
