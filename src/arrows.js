@@ -204,12 +204,79 @@ export function segmentHitsSphere(a, b, center, radius) {
   return cx * cx + cy * cy + cz * cz <= radius * radius;
 }
 
-export function arrowHitsCharacter(prev, next, pos, torsoY, torsoR, headY, headR) {
-  const head = new THREE.Vector3(pos.x, pos.y + headY, pos.z);
-  if (segmentHitsSphere(prev, next, head, headR)) return { hit: true, head: true };
-  const torso = new THREE.Vector3(pos.x, pos.y + torsoY, pos.z);
-  if (segmentHitsSphere(prev, next, torso, torsoR)) return { hit: true, head: false };
-  return { hit: false, head: false };
+// Hitbox do personagem: cápsulas verticais alinhadas ao modelo (já na escala
+// corrigida do rig GLB, ~1,85 m). Antes eram duas esferas enormes
+// (torso r=0,55 em y=1,2 e cabeça r=0,38 em y=1,9) flutuando acima do modelo
+// de ~1,25 m: acertava no ar ao lado e a "cabeça" ficava acima da cabeça.
+export const CHARACTER_CAPSULES = [
+  { part: 'legs', y0: 0.12, y1: 0.82, r: 0.30 },
+  { part: 'torso', y0: 0.78, y1: 1.34, r: 0.34 },
+  { part: 'head', y0: 1.56, y1: 1.90, r: 0.22 },
+];
+
+// Distância mínima entre dois segmentos 3D (Ericson, Real-Time Collision
+// Detection). Devolve também os parâmetros dos pontos mais próximos.
+export function segmentSegmentDistance(p1, q1, p2, q2) {
+  const d1 = { x: q1.x - p1.x, y: q1.y - p1.y, z: q1.z - p1.z };
+  const d2 = { x: q2.x - p2.x, y: q2.y - p2.y, z: q2.z - p2.z };
+  const r = { x: p1.x - p2.x, y: p1.y - p2.y, z: p1.z - p2.z };
+  const a = d1.x * d1.x + d1.y * d1.y + d1.z * d1.z;
+  const e = d2.x * d2.x + d2.y * d2.y + d2.z * d2.z;
+  const f = d2.x * r.x + d2.y * r.y + d2.z * r.z;
+  let s, t;
+  if (a <= 1e-12 && e <= 1e-12) { s = 0; t = 0; }
+  else if (a <= 1e-12) { s = 0; t = clamp(f / e, 0, 1); }
+  else {
+    const c = d1.x * r.x + d1.y * r.y + d1.z * r.z;
+    if (e <= 1e-12) { t = 0; s = clamp(-c / a, 0, 1); }
+    else {
+      const b = d1.x * d2.x + d1.y * d2.y + d1.z * d2.z;
+      const denom = a * e - b * b;
+      s = denom > 1e-12 ? clamp((b * f - c * e) / denom, 0, 1) : 0;
+      t = (b * s + f) / e;
+      if (t < 0) { t = 0; s = clamp(-c / a, 0, 1); }
+      else if (t > 1) { t = 1; s = clamp((b - c) / a, 0, 1); }
+    }
+  }
+  const c1 = { x: p1.x + d1.x * s, y: p1.y + d1.y * s, z: p1.z + d1.z * s };
+  const c2 = { x: p2.x + d2.x * t, y: p2.y + d2.y * t, z: p2.z + d2.z * t };
+  const dx = c1.x - c2.x, dy = c1.y - c2.y, dz = c1.z - c2.z;
+  return { dist: Math.hypot(dx, dy, dz), s, t, point: c1 };
+}
+
+// scaleY < 1 quando agachado (o visual achata junto).
+export function arrowHitsCharacter(prev, next, pos, scaleY = 1) {
+  let best = null;
+  for (const cap of CHARACTER_CAPSULES) {
+    const a = { x: pos.x, y: pos.y + cap.y0 * scaleY, z: pos.z };
+    const b = { x: pos.x, y: pos.y + cap.y1 * scaleY, z: pos.z };
+    const res = segmentSegmentDistance(prev, next, a, b);
+    if (res.dist <= cap.r && (!best || res.s < best.s)) {
+      best = { hit: true, head: cap.part === 'head', part: cap.part, s: res.s, point: res.point };
+    }
+  }
+  return best || { hit: false, head: false, part: null };
+}
+
+// Distância do raio de mira até a cápsula (para a convergência da flecha
+// usar exatamente a mesma hitbox do acerto).
+export function rayCharacterCapsules(origin, dir, pos, maxDist = 70) {
+  const end = {
+    x: origin.x + dir.x * maxDist,
+    y: origin.y + dir.y * maxDist,
+    z: origin.z + dir.z * maxDist,
+  };
+  let best = -1;
+  for (const cap of CHARACTER_CAPSULES) {
+    const a = { x: pos.x, y: pos.y + cap.y0, z: pos.z };
+    const b = { x: pos.x, y: pos.y + cap.y1, z: pos.z };
+    const res = segmentSegmentDistance(origin, end, a, b);
+    if (res.dist <= cap.r) {
+      const along = res.s * maxDist - Math.sqrt(Math.max(0, cap.r * cap.r - res.dist * res.dist));
+      if (along > 0 && (best < 0 || along < best)) best = along;
+    }
+  }
+  return best;
 }
 
 export function computeAimDistance(origin, dir) {
@@ -223,12 +290,8 @@ export function computeAimDistance(origin, dir) {
   }
   for (const e of enemies) {
     if (!e.alive) continue;
-    const p = e.pos;
-    for (const [oy, r] of [[1.2, 0.55], [1.9, 0.38]]) {
-      const c = new THREE.Vector3(p.x, p.y + oy, p.z);
-      const t = raySphere(origin, dir, c, r);
-      if (t > 0 && t < best) best = t;
-    }
+    const t = rayCharacterCapsules(origin, dir, e.pos, best);
+    if (t > 0 && t < best) best = t;
   }
   // Alvos interativos (o cadeado da Casa) também atraem a mira: sem isso a
   // flecha miraria além do alvo e passaria por baixo/ao lado em curta distância.
@@ -312,7 +375,7 @@ export function updateArrows(dt) {
     if (a.owner === 'player') {
       for (const e of enemies) {
         if (!e.alive) continue;
-        const res = arrowHitsCharacter(prev, hitEnd, e.pos, 1.2, 0.55, 1.9, 0.38);
+        const res = arrowHitsCharacter(prev, hitEnd, e.pos);
         if (res.hit) {
           const dmg = res.head ? 100 : 50; // dano dobrado na cabeça
           if (res.head && e.hp <= dmg) {
@@ -330,7 +393,7 @@ export function updateArrows(dt) {
         }
       }
     } else if (!shared.player.dead && state.endTimer <= 0) {
-      const res = arrowHitsCharacter(prev, hitEnd, shared.player.pos, 1.25, 0.6, 1.95, 0.42);
+      const res = arrowHitsCharacter(prev, hitEnd, shared.player.pos, shared.player.crouching ? 0.82 : 1);
       if (res.hit) {
         shared.player.takeHit(res.head ? 2 : 1);
         hit = true;

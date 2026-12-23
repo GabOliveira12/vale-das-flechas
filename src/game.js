@@ -37,7 +37,7 @@ import { AudioEngine } from './audio.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { state, enemies, arrows, particles, arrowPickups, keys, gamepad, shared, hooks, cameraState, inputState } from './state.js';
 import { spawnBurst, spawnLeafBurst, updateParticles } from './particles.js';
-import { spawnArrow, updateArrows, releaseArrow, removeArrow, updateTrail, raySphere, dropArrowPickup, clearArrowPickups, updateArrowPickups, solveBallistic, spatialVolume } from './arrows.js';
+import { spawnArrow, updateArrows, releaseArrow, removeArrow, updateTrail, raySphere, dropArrowPickup, clearArrowPickups, updateArrowPickups, solveBallistic, spatialVolume, arrowHitsCharacter } from './arrows.js';
 import { updateCamera, getCameraTarget, startHeadshotReplay, updateKillCamReplay, updateSunlight, addShake } from './camera.js';
 import { hudCanvas, hudCtx, hudTexture, hudState, updateHearts, flashPortrait, setHudDate, updateCozyHud, updateHUD, updateSoundLabels, showToast, showTutorialTip, hideTutorialTip, vignetteFlash, hitmarker, drawHud } from './hud.js';
 import { toggleMap } from './map.js';
@@ -636,6 +636,8 @@ function startGameApp() {
       cameraState.debugCam = null;
     },
     getLevel: () => getActiveLevel(),
+    supportHeightAt: (x, z, maxY) => supportHeightAt(x, z, maxY),
+    arrowHitsCharacter: (prev, next, pos, scaleY) => arrowHitsCharacter(prev, next, pos, scaleY),
     setLevel: (level) => setActiveLevel(level),
     visionStatus: (index) => enemyVisionStatus(enemies[index]),
     arrowStates: () => arrows.map((a) => ({ owner: a.owner, x: +a.mesh.position.x.toFixed(2), y: +a.mesh.position.y.toFixed(2), z: +a.mesh.position.z.toFixed(2), vx: +a.vel.x.toFixed(1), vy: +a.vel.y.toFixed(1), vz: +a.vel.z.toFixed(1), stuck: a.stuck })),

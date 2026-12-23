@@ -9,7 +9,7 @@ import { createArcher, animateArcher, setNockedVisible, flashCharacter } from '.
 import { spawnArrow, solveBallistic, spatialVolume, dropArrowPickup } from './arrows.js';
 import { spawnBurst, spawnLeafBurst } from './particles.js';
 import { updateHUD } from './hud.js';
-import { firstSolidHitInfo, pushOutOfSolids } from './collision.js';
+import { firstSolidHitInfo, pushOutOfSolids, supportHeightAt } from './collision.js';
 
 // ---- Arqueiro inimigo ----------------------------------------------------
 let alertTexture = null;
@@ -227,6 +227,7 @@ export class Archer {
     this.homeYaw = spawn.yaw !== undefined ? spawn.yaw : null;
     this.aggression = 1 + Math.min(2, this.level) * 0.13;
     this.spawnKind = spawn.type || 'ground';
+    this.patrolRadius = spawn.patrolRadius !== undefined ? spawn.patrolRadius : 2.6;
     this.rig = createArcher({ enemy: true });
     shared.scene.add(this.rig.root);
     this.pos = new THREE.Vector3();
@@ -406,7 +407,7 @@ export class Archer {
       this.idleTimer -= dt;
       if (this.idleTimer <= 0) {
         const a = Math.random() * Math.PI * 2;
-        const rr = Math.random() * 2.6;
+        const rr = Math.random() * this.patrolRadius;
         this.idleTarget.set(this.home.x + Math.cos(a) * rr, 0, this.home.z + Math.sin(a) * rr);
         this.idleTimer = 2 + Math.random() * 3;
       }
@@ -423,7 +424,7 @@ export class Archer {
       this.yaw = dampAngle(this.yaw, Math.atan2(tdx, tdz), 8, dt);
       if (this.anchored) {
         // Sentinela de deck: varre o horizonte de fora para dentro.
-        this.yaw = this.homeYaw + Math.sin(time * 0.45 + this.index * 1.3) * 0.55;
+        this.yaw = (this.homeYaw ?? this.yaw) + Math.sin(time * 0.45 + this.index * 1.3) * 0.55;
       }
     } else {
       this.yaw = dampAngle(this.yaw, toPlayerYaw, 12, dt);
@@ -494,7 +495,12 @@ export class Archer {
       }
       resolveEnemy(this, prevX, prevZ);
       shared.level.bounds.clampXZ(this.pos);
-      this.pos.y = shared.level.terrainAt(this.pos.x, this.pos.z);
+      // Altura pelo apoio real (rua, interior, escada, telhado), com teto de
+      // subida por passo: antes era terrainAt, que derrubava quem estava em
+      // telhado/varanda/piso superior de volta para o chão da rua.
+      const prevY = this.pos.y;
+      const support = supportHeightAt(this.pos.x, this.pos.z, prevY + 0.55);
+      this.pos.y = support > prevY ? Math.min(support, prevY + 0.55) : support;
     }
     this.speed = speed;
     this.moveAmount = clamp(speed / 3, 0, 1);

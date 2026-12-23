@@ -9,9 +9,7 @@ import { hideTutorialTip, updateHUD } from '../hud.js';
 import { BASE_FOV, camDistBase } from '../config.js';
 import { setActiveLevel } from './level-runtime.js';
 import { PHASE_DEFS } from './placeholders.js';
-import { createPoraoLevel } from './porao.js';
-import { createCasaLevel } from './casa.js';
-import { createFlorestaLevel } from './floresta.js';
+import { createCidadeLevel } from './cidade.js';
 import { setPostFx } from '../render-ps1.js';
 import { setPs1FxIntensity } from '../ps1-fx.js';
 
@@ -106,7 +104,7 @@ export function createLevelManager({ valeRoot, valeLevel }) {
     state.campaign.unlocked = {};
     state.campaign.flags = {};
 
-    const level = index === 0 ? createPoraoLevel() : index === 1 ? createCasaLevel() : createFlorestaLevel();
+    const level = createCidadeLevel();
     shared.scene.add(level.root);
     current = level;
     setActiveLevel(level);

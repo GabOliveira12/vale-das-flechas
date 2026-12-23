@@ -5,6 +5,10 @@ import { clamp, lerp } from './config.js';
 let archerTemplate = null;
 let enemyTemplate = null;
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
+// Os GLB (arqueiro e lontra) vêm com ~1,25 m de altura, mas o jogo inteiro
+// (câmera, portas, hitbox, mira) assume ~1,85 m. Sem esta escala o
+// personagem parecia um anão de cabeça enorme e a hitbox flutuava acima dele.
+export const GLB_RIG_SCALE = 1.32;
 
 export function setArcherTemplate(template) {
   archerTemplate = template;
@@ -528,6 +532,7 @@ function createGlbRig(template, enemy, variant = 'archer', clips = null) {
 
   // SkeletonUtils.clone preserva o esqueleto nos SkinnedMesh.
   const model = cloneSkeleton(template.scene);
+  visual.scale.setScalar(GLB_RIG_SCALE);
   visual.add(model);
 
   const materials = [];
@@ -583,31 +588,17 @@ function createGlbRig(template, enemy, variant = 'archer', clips = null) {
 
   const handR = model.getObjectByName('hand_r');
   const handL = model.getObjectByName('hand_l');
-  const bow = new THREE.Object3D();
+  // Arco visível de verdade: antes era um Object3D vazio (só ponto de saída
+  // da flecha), então o personagem mirava com a mão vazia e só a flecha
+  // encaixada aparecia flutuando. Nas animações de arco deste pacote a mão
+  // direita é a do arco (estendida) e a esquerda puxa a corda.
+  const bowMats = buildMaterials(enemy ? ENEMY_PALETTE : PLAYER_PALETTE);
+  const bow = buildBow(bowMats);
   bow.position.set(-0.45, 1.15, 0.3);
   root.add(bow);
 
-  // Flecha encaixada (aparece só mirado; recua conforme a carga).
-  const nocked = new THREE.Group();
-  const shaftMat = new THREE.MeshStandardMaterial({ color: 0xd8c59f, roughness: 0.85, flatShading: true });
-  const tipMat = new THREE.MeshStandardMaterial({ color: 0xcbd5dd, roughness: 0.4, metalness: 0.3, flatShading: true });
-  const fletchMat = new THREE.MeshStandardMaterial({ color: 0xeee5cf, roughness: 0.9, flatShading: true });
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.75, 4), shaftMat);
-  shaft.rotation.x = Math.PI / 2;
-  nocked.add(shaft);
-  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.13, 4), tipMat);
-  tip.rotation.x = Math.PI / 2;
-  tip.position.z = 0.43;
-  nocked.add(tip);
-  const fl1 = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, 0.012), fletchMat);
-  fl1.position.z = -0.34;
-  nocked.add(fl1);
-  const fl2 = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, 0.012), fletchMat);
-  fl2.position.z = -0.34;
-  fl2.rotation.z = Math.PI / 2;
-  nocked.add(fl2);
+  const nocked = bow.userData.nocked;
   nocked.visible = false;
-  root.add(nocked);
 
   return {
     kind: 'glb',
@@ -623,6 +614,8 @@ function createGlbRig(template, enemy, variant = 'archer', clips = null) {
     anim,
     handR,
     handL,
+    stringPoints: bow.userData.stringPoints,
+    stringGeo: bow.userData.stringGeo,
   };
 }
 
@@ -754,31 +747,42 @@ function animateGlbArcher(rig, p) {
     }
   }
 
-  // Ponto de saída da flecha: acompanha a mão direita (do arco).
+  // Arco na mão direita (a estendida nas animações), orientado para a
+  // frente do personagem; a flecha encaixada vai da mão esquerda (que puxa)
+  // até o arco, e a corda acompanha a carga.
+  const drawAmount = aiming ? clamp(p.charge ?? (p.holdTime || 0) / GLB_AIM_DRAW_TIME, 0, 1) : 0;
   if (rig.handR) {
     rig.handR.getWorldPosition(_aimTempVec);
     rig.root.worldToLocal(_aimTempVec);
     rig.bow.position.copy(_aimTempVec);
-    rig.bow.position.z += 0.12;
-    rig.bow.position.y += 0.04;
+    rig.bow.position.z += 0.10;
+    rig.bow.position.y += 0.02;
+    rig.bow.rotation.set(aiming ? -0.04 : 0.35, aiming ? 0 : -0.25, aiming ? 0.08 : -0.5);
+  }
+  if (rig.stringPoints) {
+    rig.stringPoints[5] = -0.16 - drawAmount * 0.34;
+    rig.stringGeo.attributes.position.needsUpdate = true;
   }
   if (rig.nocked) {
-    if (rig.handL) {
+    if (rig.handL && aiming) {
       rig.handL.getWorldPosition(_aimTempVec);
       rig.root.worldToLocal(_aimTempVec);
-      rig.nocked.position.copy(_aimTempVec);
+      // Centro da flecha entre a mão que puxa e o arco: a ponta encosta no
+      // arco e a rabeira fica na mão, sem atravessar o corpo.
+      rig.nocked.position.copy(_aimTempVec).lerp(rig.bow.position, 0.42);
       rig.nocked.position.y += 0.02;
-      const toBow = rig.bow.position.clone().sub(rig.nocked.position);
+      const toBow = rig.bow.position.clone().sub(_aimTempVec);
       if (toBow.lengthSq() > 0.0001) {
         toBow.normalize();
         rig.nocked.quaternion.setFromUnitVectors(Z_AXIS, toBow);
       }
+      rig.nocked.scale.setScalar(1.35);
     }
     rig.nocked.visible = rig.nockedRequested && aiming;
   }
 
   // O agachado continua sendo um "achatamento" curto do modelo sobre os pés.
-  rig.visual.scale.set(1, 1 - 0.18 * crouch, 1);
+  rig.visual.scale.set(GLB_RIG_SCALE, GLB_RIG_SCALE * (1 - 0.18 * crouch), GLB_RIG_SCALE);
 }
 
 export function setNockedVisible(rig, visible) {

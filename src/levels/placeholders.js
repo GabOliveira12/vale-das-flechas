@@ -3,10 +3,10 @@
 import * as THREE from 'three';
 import { createLevelRuntime } from './level-runtime.js';
 
+// Mapa principal único por enquanto: a cidade. Porão/Casa/Floresta seguem
+// guardados nos arquivos (porao.js/casa.js/floresta.js), sem uso no fluxo.
 export const PHASE_DEFS = [
-  { id: 'porao', name: 'Porão', floor: 0x253545, accent: 0xffd36a },
-  { id: 'casa', name: 'Casa', floor: 0x354451, accent: 0xffb36b },
-  { id: 'floresta', name: 'Floresta', floor: 0x294532, accent: 0x9bd374 },
+  { id: 'cidade', name: 'Cidade', floor: 0x2c2f5c, accent: 0xff9a45 },
 ];
 
 function makeSquareBounds(half) {
