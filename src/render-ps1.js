@@ -40,6 +40,9 @@ export const postMaterial = new THREE.ShaderMaterial({
     tHud: { value: hudTexture },
     uResolution: { value: new THREE.Vector2(1, 1) },
     uTime: { value: 0 },
+    uColorLevels: { value: 24 },
+    uGrain: { value: 0.085 },
+    uVignette: { value: 0.42 },
   },
   depthTest: false,
   depthWrite: false,
@@ -55,6 +58,9 @@ export const postMaterial = new THREE.ShaderMaterial({
     uniform sampler2D tHud;
     uniform vec2 uResolution;
     uniform float uTime;
+    uniform float uColorLevels;
+    uniform float uGrain;
+    uniform float uVignette;
     varying vec2 vUv;
 
     float hash(vec2 p) {
@@ -82,15 +88,15 @@ export const postMaterial = new THREE.ShaderMaterial({
       vec2 pix = floor(vUv * uResolution);
       // visual PS1: dithering + paleta reduzida
       float b = bayer4(pix);
-      vec3 c = floor(gl_FragColor.rgb * 24.0 + b) / 24.0;
+      vec3 c = floor(gl_FragColor.rgb * uColorLevels + b) / uColorLevels;
 
       // grão de filme animado, preso ao pixel
       float n = hash(pix + floor(uTime * 20.0) * 31.7) - 0.5;
-      c += n * 0.085;
+      c += n * uGrain;
 
       // leve vinheta
       vec2 q = vUv - 0.5;
-      c *= 1.0 - dot(q, q) * 0.42;
+      c *= 1.0 - dot(q, q) * uVignette;
 
       gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
     }
@@ -109,4 +115,12 @@ export function renderPS1(time) {
   renderer.setRenderTarget(null);
   postMaterial.uniforms.uTime.value = time;
   renderer.render(postScene, postCamera);
+}
+
+// Ajuste de pós por fase (etapa 2): sem config, volta aos valores originais,
+// para as outras fases e o menu não mudarem junto com o Porão.
+export function setPostFx(post = null) {
+  postMaterial.uniforms.uColorLevels.value = post?.colorLevels ?? 24;
+  postMaterial.uniforms.uGrain.value = post?.grain ?? 0.085;
+  postMaterial.uniforms.uVignette.value = post?.vignette ?? 0.42;
 }

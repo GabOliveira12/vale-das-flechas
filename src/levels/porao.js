@@ -7,35 +7,11 @@ import { CAMPAIGN_MAPS } from './maps.js';
 import { Archer } from '../enemy.js';
 import { enemies } from '../state.js';
 import { mulberry32 } from '../config.js';
+import { makeCobbleTexture, makeWetRoughnessTexture, makeWallTexture, makeWoodTexture } from './textures.js';
 
 const map = parseGrid(CAMPAIGN_MAPS.porao.rows, CAMPAIGN_MAPS.porao);
 const W = map.width * map.cellSize;
 const D = map.height * map.cellSize;
-
-function makeStoneTexture(base, seed) {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d');
-  const rng = mulberry32(seed);
-  g.imageSmoothingEnabled = false;
-  g.fillStyle = base;
-  g.fillRect(0, 0, 64, 64);
-  for (let i = 0; i < 250; i++) {
-    const s = rng();
-    g.fillStyle = s < 0.5 ? 'rgba(0,0,0,0.16)' : 'rgba(210,200,230,0.10)';
-    g.fillRect(Math.floor(rng() * 64), Math.floor(rng() * 64), 1 + Math.floor(rng() * 4), 1 + Math.floor(rng() * 3));
-  }
-  for (let y = 0; y < 64; y += 16) {
-    g.fillStyle = 'rgba(9,8,14,0.35)';
-    g.fillRect(0, y, 64, 1);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
 
 function makeGlowTexture() {
   const c = document.createElement('canvas');
@@ -60,9 +36,14 @@ export function createPoraoLevel() {
   const ceilingY = map.ceilingY;
   const height = ceilingY - floorY;
 
-  const stoneTex = makeStoneTexture('#454a78', 0x0a1a04);
-  stoneTex.repeat.set(10, 10);
-  const floorMat = new THREE.MeshStandardMaterial({ color: 0xa8add6, map: stoneTex, roughness: 1, metalness: 0 });
+  const stoneTex = makeCobbleTexture(0x0a1a04);
+  stoneTex.repeat.set(12, 12);
+  const wetTex = makeWetRoughnessTexture(0x0c1a04);
+  wetTex.repeat.set(5, 5);
+  const floorMat = new THREE.MeshStandardMaterial({
+    color: 0xb8bde0, map: stoneTex, roughnessMap: wetTex, roughness: 1,
+    metalness: 0.08, bumpMap: stoneTex, bumpScale: 0.6,
+  });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(W / 2, floorY, D / 2);
@@ -77,9 +58,12 @@ export function createPoraoLevel() {
   ceiling.position.set(W / 2, ceilingY, D / 2);
   group.add(ceiling);
 
-  const wallTex = makeStoneTexture('#565a86', 0x0b1a04);
-  wallTex.repeat.set(2, 2);
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0xb0a8d8, map: wallTex, roughness: 1, metalness: 0 });
+  const wallTex = makeWallTexture(0x0b1a04);
+  wallTex.repeat.set(2, 1);
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: 0xbdb6de, map: wallTex, roughness: 0.92, metalness: 0,
+    bumpMap: wallTex, bumpScale: 0.4,
+  });
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
   for (const b of map.wallColliders) {
     const w = b.maxX - b.minX, d = b.maxZ - b.minZ;
@@ -92,7 +76,8 @@ export function createPoraoLevel() {
   }
 
   // Degraus visuais da escada central (o gatilho de saída fica na base).
-  const stairMat = new THREE.MeshStandardMaterial({ color: 0x7d7ca8, roughness: 1 });
+  const woodTex = makeWoodTexture(0x0d1a04);
+  const stairMat = new THREE.MeshStandardMaterial({ color: 0xcabfd4, map: woodTex, roughness: 0.85 });
   for (let i = 0; i < 7; i++) {
     const step = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.16, 0.28), stairMat);
     step.position.set(18.0, 0.08 + i * 0.18, 4.5 - i * 0.24);
@@ -256,7 +241,11 @@ export function createPoraoLevel() {
     spawn: { ...map.spawn, y: floorY, yaw: Math.PI },
     exit: { x: exitX, y: floorY, z: exitZ, radius: 1.2, kind: 'exit' },
     root: group,
-    atmosphere: { fog: { color: 0x30345f, near: 4, far: 22 } },
+    atmosphere: {
+      fog: { color: 0x30345f, near: 4, far: 22 },
+      // Etapa 2 (pós): menos grão e mais níveis de cor que o padrão (24).
+      post: { colorLevels: 40, grain: 0.032, vignette: 0.3, overlayGrain: 0.035, overlayDither: 0.03 },
+    },
     cameraCollision: true,
     colliders: map.colliders,
     surfaces: [],

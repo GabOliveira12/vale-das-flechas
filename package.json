@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node tests/campaign-maps.test.mjs && node tests/phase3-mask.test.mjs && node tests/smoke.mjs && node tests/level-runtime.mjs && node tests/campaign-manager.mjs && node tests/casa-phase.mjs",
+    "test": "node tests/campaign-maps.test.mjs && node tests/phase3-mask.test.mjs && node tests/cidade.test.mjs && node tests/smoke.mjs && node tests/level-runtime.mjs && node tests/campaign-manager.mjs",
     "mask:phase3": "node tools/build-phase3-mask.mjs"
   },
   "dependencies": {

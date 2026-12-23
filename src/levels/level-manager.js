@@ -9,9 +9,9 @@ import { hideTutorialTip, updateHUD } from '../hud.js';
 import { BASE_FOV, camDistBase } from '../config.js';
 import { setActiveLevel } from './level-runtime.js';
 import { PHASE_DEFS } from './placeholders.js';
-import { createPoraoLevel } from './porao.js';
-import { createCasaLevel } from './casa.js';
-import { createFlorestaLevel } from './floresta.js';
+import { createCidadeLevel } from './cidade.js';
+import { setPostFx } from '../render-ps1.js';
+import { setPs1FxIntensity } from '../ps1-fx.js';
 
 function addFade() {
   const el = document.createElement('div');
@@ -34,6 +34,9 @@ export function createLevelManager({ valeRoot, valeLevel }) {
     const fog = level && level.atmosphere && level.atmosphere.fog;
     if (fog) shared.scene.fog = new THREE.Fog(fog.color, fog.near, fog.far);
     else shared.scene.fog = baseFog;
+    const post = level && level.atmosphere && level.atmosphere.post;
+    setPostFx(post || null);
+    setPs1FxIntensity(post || null);
   }
 
   function fade(opacity, animate = true) {
@@ -101,7 +104,7 @@ export function createLevelManager({ valeRoot, valeLevel }) {
     state.campaign.unlocked = {};
     state.campaign.flags = {};
 
-    const level = index === 0 ? createPoraoLevel() : index === 1 ? createCasaLevel() : createFlorestaLevel();
+    const level = createCidadeLevel();
     shared.scene.add(level.root);
     current = level;
     setActiveLevel(level);
