@@ -12,6 +12,8 @@ import { PHASE_DEFS } from './placeholders.js';
 import { createPoraoLevel } from './porao.js';
 import { createCasaLevel } from './casa.js';
 import { createFlorestaLevel } from './floresta.js';
+import { setPostFx } from '../render-ps1.js';
+import { setPs1FxIntensity } from '../ps1-fx.js';
 
 function addFade() {
   const el = document.createElement('div');
@@ -34,6 +36,9 @@ export function createLevelManager({ valeRoot, valeLevel }) {
     const fog = level && level.atmosphere && level.atmosphere.fog;
     if (fog) shared.scene.fog = new THREE.Fog(fog.color, fog.near, fog.far);
     else shared.scene.fog = baseFog;
+    const post = level && level.atmosphere && level.atmosphere.post;
+    setPostFx(post || null);
+    setPs1FxIntensity(post || null);
   }
 
   function fade(opacity, animate = true) {

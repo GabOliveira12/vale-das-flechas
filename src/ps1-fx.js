@@ -56,3 +56,12 @@ export function setPs1FxScale(scale) {
   ps1FxEl.style.setProperty('--ps1-grain-dx', `${-37 * scale * 15}px`);
   ps1FxEl.style.setProperty('--ps1-grain-dy', `${-53 * scale * 15}px`);
 }
+
+// Intensidade do overlay DOM por fase; sem config, valores originais.
+export function setPs1FxIntensity(post = null) {
+  if (!ps1FxEl) return;
+  const grainEl = ps1FxEl.querySelector('.ps1-grain');
+  const ditherEl = ps1FxEl.querySelector('.ps1-dither');
+  if (grainEl) grainEl.style.opacity = String(post?.overlayGrain ?? 0.08);
+  if (ditherEl) ditherEl.style.opacity = String(post?.overlayDither ?? 0.05);
+}

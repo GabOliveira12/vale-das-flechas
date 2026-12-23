@@ -256,7 +256,11 @@ export function createPoraoLevel() {
     spawn: { ...map.spawn, y: floorY, yaw: Math.PI },
     exit: { x: exitX, y: floorY, z: exitZ, radius: 1.2, kind: 'exit' },
     root: group,
-    atmosphere: { fog: { color: 0x30345f, near: 4, far: 22 } },
+    atmosphere: {
+      fog: { color: 0x30345f, near: 4, far: 22 },
+      // Etapa 2 (pós): menos grão e mais níveis de cor que o padrão (24).
+      post: { colorLevels: 40, grain: 0.032, vignette: 0.3, overlayGrain: 0.035, overlayDither: 0.03 },
+    },
     cameraCollision: true,
     colliders: map.colliders,
     surfaces: [],
